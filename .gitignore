@@ -1,0 +1,12 @@
+.DS_Store
+_build/
+target/
+.mooncakes/
+.moonagent/
+*.wasm
+build/
+trace.json
+pkg.generated.mbti
+src/pkg.generated.mbti
+
+*.log

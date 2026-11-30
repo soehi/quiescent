@@ -1,0 +1,5 @@
+c SAT: choose x1=false and x2=true
+p cnf 2 3
+1 2 0
+-1 2 0
+-2 -1 0

@@ -1,0 +1,280 @@
+[![MoonBit](https://img.shields.io/badge/MoonBit-moonc%20v1.0.0--rc1-2563eb)](https://www.moonbitlang.com/)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
+# quiescent
+
+quiescent 是一个使用 [MoonBit](https://www.moonbitlang.com/) 实现的**确定性、顺序 CDCL SAT 求解器**。它以纯语义（内部使用可变数组）的 `solve(clauses, budget)` 为核心，返回可满足性结果、求解统计和结构化学习子句轨迹，并提供 DIMACS CNF 解析/输出、CNF 约束构建器、数独/N 皇后编码与命令行工具。
+
+项目的目标不是替代商业或工业级 SAT 求解器，而是提供一个无第三方运行时依赖、便于阅读和实验的求解器，服务于：
+
+- MoonBit 函数式编程与算法教学；
+- CDCL、冲突分析、 watches、重启策略和求解统计的学习；
+- 确定性实验、可复现研究与约束求解原型；
+- 从简单 CNF 到数独、N 皇后等组合问题的编码实践。
+
+> **独立性声明**：quiescent 是与现有本地项目完全独立的 MoonBit 模块，不引用、不依赖、不修改本地其他项目。`moon.mod` 中未声明任何依赖。
+
+## 核心特性
+
+- **顺序 CDCL 内核**：单线程执行，非并行求解器；实现冲突分析、学习子句、watched literals、活动度启发式与 Luby 重启。
+- **确定性设计**：变量按编号顺序选择，容器遍历顺序固定；相同 MoonBit 工具链、输入与预算下，可复现学习子句与统计。
+- **结构化证明轨迹**：`solve` 返回 `Array[ProofStep]`，记录 `Add(learned_clause)` 与 `Final`；也可通过 `solve_without_proof` 关闭记录。
+- **纯语义（内部使用可变数组）入口**：`solve` 接收原始子句并返回新结果，不要求调用方管理搜索状态；轨迹记录可单独关闭。
+- **可组合接口**：提供 SAT 库 API、DIMACS 文本处理和 CNF 约束构建器。
+- **内置示例与 CLI**：覆盖数独、N 皇后与 DIMACS CNF。
+- **无第三方运行时依赖**：仅使用 MoonBit 标准库和项目自身代码。
+- **Apache-2.0 许可证**：允许使用、修改与分发，见 [LICENSE](LICENSE)。
+
+## 项目结构
+
+```text
+quiescent/
+├── src/                  # MoonBit 库、CLI 与编码器源码
+├── examples/             # 数独、N 皇后和 DIMACS 输入样例
+├── docs/
+│   └── DEMO.md           # 可复现演示步骤
+├── .github/workflows/
+│   └── ci.yml            # 跨平台 CI
+├── README.md             # 项目说明（本文件）
+├── README.mbt.md         # moonbitlang.io 包页面简介
+├── CHANGELOG.md          # 版本变更
+├── NOTICE.md             # 归属与许可证说明
+├── moon.mod              # soehi/quiescent 0.1.0，source = .
+└── LICENSE               # Apache-2.0
+```
+
+## 安装
+
+### 环境要求
+
+- MoonBit 工具链：`moonc >= v1.0.0-rc1（CI 安装 latest）`；
+- 支持的目标平台：native、`wasm-gc` 等 MoonBit 标准目标；
+- 可选：Git，用于克隆仓库和运行格式检查。
+
+安装并验证 MoonBit：
+
+```bash
+moon version --all
+```
+
+应显示 `moonc >= v1.0.0-rc1（CI 安装 latest）`。安装方法参见 [MoonBit 官方文档](https://www.moonbitlang.com/)。
+
+### 获取源码
+
+```bash
+git clone https://github.com/soehi/quiescent.git
+cd quiescent
+```
+
+如果已在本地，直接进入项目根目录：
+
+```bash
+cd /path/to/quiescent
+```
+
+### 安装库与 CLI
+
+MoonBit 模块无需安装第三方依赖。先检查并构建：
+
+```bash
+moon check --deny-warn
+moon test --target all
+moon build --target all --release
+```
+
+CLI 位于 `cmd/main`，使用 `moon run cmd/main -- <参数>` 运行。
+
+## 快速开始
+
+### 库 API
+
+`Literal` 用正整数 `variable` 和 `negated` 表示；变量编号从 `1` 开始。`Clause` 包含文字数组和 `learnt` 标记，调用 `solve` 时原始子句的 `learnt` 必须为 `false`。
+
+```moonbit
+///|
+fn main {
+  let clauses = [
+    make_clause([literal(1)]),
+    make_clause([literal(1), literal(2)]),
+    make_clause([literal(1, negated=true), literal(2)]),
+    make_clause([literal(2, negated=true)]),
+  ]
+
+  let (result, statistics, proof) = try solve(clauses, budget=100_000) catch { _ => abort("unexpected solve error") }
+
+  match result {
+    Sat(model) => println("SAT: \${model}")
+    Unsat => println("UNSAT")
+    Unknown(reason) => println("UNKNOWN: \${reason}")
+  }
+  println("decisions=\${statistics.decisions} conflicts=\${statistics.conflicts}")
+}
+```
+
+返回值依次为 `(SolveResult, Statistics, Array[ProofStep])`：
+
+| 类型 | 含义 |
+| --- | --- |
+| `Sat(Array[Literal])` | 找到满足所有子句的模型；正文字表示变量为真，负文字表示变量为假 |
+| `Unsat` | 公式不可满足 |
+| `Unknown(String)` | 未得到确定结论，例如冲突预算耗尽 |
+| `Statistics` | `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses` |
+| `ProofStep::Add(Array[Literal])` | 添加一条学习子句 |
+| `ProofStep::Final` | 搜索结束标记；需结合 `SolveResult` 判断 SAT 或 UNSAT |
+
+不需要轨迹时使用：
+
+```moonbit
+///|
+fn main {
+  let clauses : Array[Clause] = [
+    make_clause([literal(1)]),
+    make_clause([literal(1, negated=true)]),
+  ]
+  let (result, statistics) =
+    solve_without_proof(clauses, budget=100_000) |> unwrap()
+  println("${result}, ${statistics}")
+}
+```
+
+### CLI
+
+CLI 命令如下，具体构建产物名由 MoonBit 的可执行入口决定：
+
+```bash
+moon run cmd/main -- solve [--budget N] [--proof] [--quiet] [FILE|-]
+moon run cmd/main -- sudoku [FILE|-]
+moon run cmd/main -- queens N
+moon run cmd/main -- encode (sudoku FILE|queens N)
+```
+
+- `solve`：求解 DIMACS CNF；`--budget` 设置冲突预算，`--proof` 输出结构化证明轨迹，`--quiet` 抑制非必要输出；省略文件或使用 `-` 时从标准输入读取。
+- `sudoku`：读取数独谜题并求解。
+- `queens N`：求解 N 皇后问题。
+- `encode`：把数独或 N 皇后编码为 DIMACS CNF，便于检查和复现。
+
+示例：
+
+```bash
+# 求解 DIMACS 公式，显示统计与证明轨迹
+moon run cmd/main -- solve --budget 100000 --proof examples/formula.cnf
+
+# 从标准输入读取 DIMACS
+cat examples/formula.cnf | moon run cmd/main -- solve -
+
+# 求解数独
+moon run cmd/main -- sudoku examples/solved.sudoku
+
+# 求解 8 皇后
+moon run cmd/main -- queens 8
+
+# 将数独编码为 DIMACS
+moon run cmd/main -- encode sudoku examples/solved.sudoku > sudoku.cnf
+```
+
+### DIMACS 样例
+
+DIMACS CNF 是简单文本格式：以 `c` 开头的行是注释，`p cnf <变量数> <子句数>` 是问题声明，每个子句由若干整数组成，以 `0` 结尾；正整数表示正文字，负整数表示负文字。
+
+```text
+c (x1) ∧ (x1 ∨ x2) ∧ (¬x1 ∨ x2) ∧ (¬x2)
+p cnf 2 4
+1 0
+1 2 0
+-1 2 0
+-2 0
+```
+
+该公式不可满足：前两条子句推出 `x2`，最后一条要求 `¬x2`。
+
+可保存为 `examples/formula.cnf` 后运行：
+
+```bash
+quiescent solve --proof examples/formula.cnf
+```
+
+解析器忽略注释与问题声明中的元数据；输出格式由 CLI 入口实现。
+
+## 确定性、统计与证明轨迹
+
+### 确定性来自哪里
+
+- 变量按编号升序扫描，活动度相同时优先选择较小变量；
+- 子句和文字顺序固定，不使用随机决策或时间种子；
+- 冲突分析、重启和轨迹记录均采用确定的顺序控制；
+- 没有后台线程、并行搜索或依赖哈希表随机迭代的调度。
+
+因此，**相同输入、相同工具链、相同预算**下，模型、统计与学习子句序列应保持一致。浮点活动度计算仍受目标平台浮点实现影响，跨平台逐位一致不作为本版本的承诺。
+
+### 统计指标
+
+| 字段 | 含义 |
+| --- | --- |
+| `decisions` | 决策次数 |
+| `propagations` | 传播调用次数 |
+| `conflicts` | 冲突次数 |
+| `restarts` | 重启次数 |
+| `learnt_clauses` | 学习子句数量 |
+
+### 证明轨迹的边界
+
+`ProofStep` 是面向教学与调试的**结构化学习子句追踪**：
+
+- `Add(literals)`：记录 CDCL 推导并加入数据库的学习子句；
+- `Final`：记录求解结束位置。
+
+它不是独立的 DRUP/DRAT 验证格式，也不自动生成可由外部证明检查器验证的证明文件。轨迹用于观察求解过程、复现实验和理解冲突分析，不应被当作工业级 proof certificate。
+
+## 性能边界
+
+quiescent 定位为教学和研究工具，**不是商业或工业 SAT 求解器**：
+
+- 顺序执行，不利用多核或 GPU；
+- 活动度与变量选择采用简单扫描，未实现工业级二叉堆、变量相位保存等优化；
+- 轨迹、模型和子句均使用 MoonBit 数据结构，大规模实例的内存占用需要实测；
+- `budget` 是冲突预算，不是墙钟时间限制，预算耗尽返回 `Unknown`；
+- 未针对大规模基准做性能声明；本项目不宣称任何未经测试的速度、吞吐或可扩展性指标。
+
+性能实验应固定 MoonBit 版本、构建目标、release/debug 模式、输入文件和预算，并记录 `Statistics` 与运行环境。
+
+## 测试与 CI
+
+本地验证：
+
+```bash
+moon version --all
+moon check --deny-warn
+moon fmt
+moon test --target all
+moon test --target wasm-gc --release
+moon build --target all --release
+```
+
+CI 在 Ubuntu、macOS 和 Windows 上运行，覆盖类型检查、格式检查、全部目标的测试、`wasm-gc` release 测试和 release 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
+
+格式检查：
+
+```bash
+moon fmt
+git diff --exit-code
+```
+
+工作流文件见 [.github/workflows/ci.yml](.github/workflows/ci.yml)，演示步骤见 [docs/DEMO.md](docs/DEMO.md)。
+
+## 发布说明
+
+当前版本为 `0.1.0`，模块名 `soehi/quiescent`，源码目录 `src`，许可证 `Apache-2.0`。
+
+发布流程：
+
+1. 更新 [CHANGELOG.md](CHANGELOG.md)；
+2. 运行上述完整测试与构建命令；
+3. 确认 `moon.mod` 的版本号、`moon.pkg` 与公开 API 一致；
+4. 使用语义化版本递增：不兼容 API 变更升级主版本，向后兼容功能升级次版本，修复升级修订版本；
+5. 创建发布标签并附上变更摘要。
+
+本版本已包含 CLI、编码器与示例；可用范围以当前源码、测试和 CI 结果为准。
+
+## 许可证
+
+本项目采用 [Apache License 2.0](LICENSE)。你可以自由使用、复制、修改和分发，但需保留版权与许可证声明，并遵守 Apache-2.0 的条款。第三方归属说明见 [NOTICE.md](NOTICE.md)。
