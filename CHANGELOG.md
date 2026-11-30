@@ -2,14 +2,24 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.1] - 2026-11-30
+
+### 修复
+
+- 修复根层传播边界与根层学习单元回溯后被删除的问题。
+- 修复数独编码器共享 seen 数组导致的误判 UNSAT。
+- 修复皇后对角线编码产生非法变量编号。
+- 修复数独模型到 9×9 单元格的映射及 CLI 输出。
+- 加入 phase saving 与 Luby 重启，稳定求解 8 皇后。
+
 ## [0.1.0] - 2026-11-30
 
-首个版本，模块名 `soehi/quiescent`，源码目录 `src`，许可证 Apache-2.0。
+首个版本，模块名 `soehi/quiescent`，源码根目录为仓库根（`source = "."`），许可证 Apache-2.0。
 
 ### 核心求解器
 
 - 提供顺序 CDCL SAT 求解内核，非并行实现。
-- 提供纯函数式 `solve(clauses, budget)`，返回 `(SolveResult, Statistics, Array[ProofStep])`。
+- 提供 `solve(clauses, budget)`，返回 `(SolveResult, Statistics, Array[ProofStep])`。
 - 提供 `solve_without_proof`，可关闭结构化学习子句轨迹记录。
 - 实现 watched literals、冲突分析、学习子句、活动度启发式与 Luby 重启。
 - 变量编号与搜索顺序确定；同一工具链、输入与预算下可复现求解过程。

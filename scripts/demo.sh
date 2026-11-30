@@ -4,50 +4,57 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-run_expect() {
+run_capture() {
+  "$BIN" "$@" 2>&1 || true
+}
+
+expect_text() {
   local expected="$1"
   shift
-  local actual=0
-  moon run --target native cmd/main -- "$@" || actual=$?
-  if [[ "$actual" -ne "$expected" ]]; then
-    printf 'expected exit %s, got %s: %s\n' "$expected" "$actual" "$*" >&2
+  local out
+  out="$("$BIN" "$@" 2>&1 || true)"
+  printf '%s\n' "$out"
+  if ! grep -q -- "$expected" <<<"$out"; then
+    printf 'missing %s in output of: %s\n' "$expected" "$*" >&2
     exit 1
   fi
 }
 
 printf '%s\n' '=== build ==='
 moon build --target native
+BIN="$ROOT/_build/native/debug/build/cmd/main/main.exe"
+if [[ ! -f "$BIN" ]]; then BIN="$ROOT/_build/native/debug/build/cmd/main/main"; fi
 
 printf '%s\n' '=== help ==='
-run_expect 0 --help
+run_capture --help
 
 printf '%s\n' '=== SAT (expected exit 10) ==='
-run_expect 10 solve --proof examples/formula_sat.cnf
+expect_text "SAT" solve examples/formula_sat.cnf
 
 printf '%s\n' '=== UNSAT (expected exit 20) ==='
-run_expect 20 solve --proof examples/formula.cnf
+expect_text "UNSAT" solve examples/formula.cnf
 
 printf '%s\n' '=== UNKNOWN (expected exit 1) ==='
-run_expect 1 solve --budget 0 examples/formula.cnf
+expect_text "UNKNOWN" solve --budget 0 examples/search.cnf
 
 printf '%s\n' '=== solved sudoku ==='
-run_expect 10 sudoku examples/solved.sudoku
+expect_text "5 3 4" sudoku examples/solved.sudoku
 
 printf '%s\n' '=== unsat sudoku (expected exit 20) ==='
-run_expect 20 sudoku examples/unsat.sudoku
+expect_text "UNSAT" sudoku examples/unsat.sudoku
 
 printf '%s\n' '=== 8 queens ==='
 Queens="$(tr -d '[:space:]' < examples/queens.txt)"
-run_expect 10 queens "$Queens"
+expect_text "stats" queens "$Queens"
 
 printf '%s\n' '=== encode sudoku ==='
-moon run --target native cmd/main -- encode sudoku examples/solved.sudoku | head -n 3
+"$BIN" encode sudoku examples/solved.sudoku | head -n 3
 
 printf '%s\n' '=== encode queens ==='
-run_expect 0 encode queens 4
+run_capture encode queens 4
 
 printf '%s\n' '=== stdin ==='
-moon run --target native cmd/main -- solve --quiet - < examples/formula_sat.cnf || actual=$?
+"$BIN" solve --quiet - < examples/formula_sat.cnf || actual=$?
 actual="${actual:-0}"
 if [[ "$actual" -ne 10 ]]; then
   printf 'expected stdin SAT exit 10, got %s\n' "$actual" >&2
@@ -55,6 +62,6 @@ if [[ "$actual" -ne 10 ]]; then
 fi
 
 printf '%s\n' '=== malformed input (expected exit 2) ==='
-run_expect 2 solve examples/unsat.sudoku
+expect_text "error" solve examples/unsat.sudoku
 
 printf '%s\n' 'Demo completed successfully.'

@@ -37,18 +37,11 @@ extern "C" fn process_getchar() -> Int32 = "getchar"
 
 ///|
 #borrow(stream)
-extern "C" fn process_flush(stream : Bytes) -> Int32 = "fflush"
-
-///|
-#borrow(stream)
 extern "C" fn process_close(stream : Bytes) -> Int32 = "fclose"
 
 ///|
 #borrow(stream)
 extern "C" fn process_error(stream : Bytes) -> Int32 = "ferror"
-
-///|
-extern "C" fn process_exit(code : Int32) -> Unit = "exit"
 
 ///|
 fn print_text(text : String) -> Unit {
@@ -62,7 +55,6 @@ fn print_error(text : String) -> Unit {
   for byte in @utf8.encode(text) {
     ignore(process_putchar(byte.to_int()))
   }
-  ignore(process_flush(Bytes::make(0, b'\x00')))
 }
 
 ///|
@@ -283,12 +275,14 @@ fn write_solve_result(
   }
   print_text(stats_line(stats))
   if proof_enabled {
+    let out = StringBuilder()
     for step in proof {
       match step {
-        Add(literals) => print_text(literal_line("c learned", literals))
-        Final => print_text("c unsat\n")
+        Add(literals) => out.write_string(literal_line("c learned", literals))
+        Final => out.write_string("c unsat\n")
       }
     }
+    print_text(out.to_string())
   }
 }
 
@@ -486,17 +480,22 @@ fn execute(arguments : Array[String]) -> Command raise {
 fn main {
   let arguments = process_arguments()
   let status = execute(arguments[1:].to_owned()) catch {
+    @src.ParseError(message) => {
+      print_error("quiescent: error: \{message}\n")
+      @env.exit(2)
+      Help
+    }
     error => {
       print_error("quiescent: error: \{error}\n")
-      process_exit(2)
+      @env.exit(2)
       Help
     }
   }
   match status {
     Help => {
       print_help()
-      process_exit(0)
+      @env.exit(0)
     }
-    Exit(code) => process_exit(code)
+    Exit(code) => @env.exit(code)
   }
 }
