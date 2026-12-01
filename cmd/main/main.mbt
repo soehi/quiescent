@@ -14,50 +14,10 @@ struct Options {
 }
 
 ///|
-extern "C" fn process_arguments() -> FixedArray[String] = "moonbit_rt_get_cli_args"
+extern "C" fn process_fflush(file : UInt64) -> Int32 = "moonbit_fflush_ffi"
 
 ///|
-/// 某些 rc1 原生运行时把 argv 的 UTF-8 字节按 UTF-16 解码。
-/// 检测到宽字符或内嵌 NUL 时，把每个码点拆回低/高字节恢复 ASCII 参数。
-fn normalize_argument(argument : String) -> String {
-  let mut corrupted = false
-  for ch in argument {
-    let code = ch.to_int()
-    if code > 255 || code == 0 {
-      corrupted = true
-      break
-    }
-  }
-  if !corrupted {
-    return argument
-  }
-  let out = StringBuilder()
-  for ch in argument {
-    let code = ch.to_int()
-    let low = code & 0xFF
-    let high = (code >> 8) & 0xFF
-    if low != 0 {
-      out.write_char(low.unsafe_to_char())
-    }
-    if high != 0 {
-      out.write_char(high.unsafe_to_char())
-    }
-  }
-  out.to_string()
-}
-
-///|
-#borrow(path, mode)
-extern "C" fn process_open(path : Bytes, mode : Bytes) -> Bytes = "fopen"
-
-///|
-#borrow(buffer, stream)
-extern "C" fn process_read(
-  buffer : Bytes,
-  size : Int32,
-  count : Int32,
-  stream : Bytes,
-) -> Int32 = "fread"
+extern "C" fn process_exit(code : Int32) -> Unit = "exit"
 
 ///|
 extern "C" fn process_putchar(value : Int32) -> Int32 = "putchar"
@@ -66,15 +26,8 @@ extern "C" fn process_putchar(value : Int32) -> Int32 = "putchar"
 extern "C" fn process_getchar() -> Int32 = "getchar"
 
 ///|
-#borrow(stream)
-extern "C" fn process_close(stream : Bytes) -> Int32 = "fclose"
 
 ///|
-#borrow(stream)
-extern "C" fn process_error(stream : Bytes) -> Int32 = "ferror"
-
-///|
-extern "C" fn process_exit(code : Int32) -> Unit = "exit"
 
 ///|
 fn print_text(text : String) -> Unit {
@@ -317,6 +270,8 @@ fn write_solve_result(
     }
     print_text(out.to_string())
   }
+  ignore(process_fflush(0))
+  process_exit(result_exit_code(result))
 }
 
 ///|
@@ -329,24 +284,7 @@ fn result_exit_code(result : @src.SolveResult) -> Int32 {
 }
 
 ///|
-fn read_stream(stream : Bytes, name : String) -> String raise {
-  let output = StringBuilder()
-  let chunk = Bytes::make(65_536, b'\x00')
-  while true {
-    let count = process_read(chunk, 1, chunk.length(), stream)
-    if count == 0 {
-      break
-    }
-    output.write_string(@utf8.decode_lossy(chunk[:count]))
-  }
-  if process_error(stream) != 0 {
-    raise Failure("failed to read '\{name}'")
-  }
-  output.to_string()
-}
-
-///|
-fn read_source(path : String?) -> String raise {
+async fn read_source(path : String?) -> String {
   match path {
     None | Some("-") => {
       let input : Array[Byte] = []
@@ -359,20 +297,12 @@ fn read_source(path : String?) -> String raise {
       }
       @utf8.decode_lossy(Bytes::from_array(input))
     }
-    Some(file) => {
-      let stream = process_open(@utf8.encode(file), @utf8.encode("rb"))
-      if stream.length() == 0 {
-        raise Failure("cannot open '\{file}'")
-      }
-      let result = read_stream(stream, file)
-      ignore(process_close(stream))
-      result
-    }
+    Some(file) => @fs.read_text(file)
   }
 }
 
 ///|
-fn command_solve(arguments : Array[String]) -> Command raise {
+async fn command_solve(arguments : Array[String]) -> Command {
   let options : Options = {
     file: None,
     budget: 100_000,
@@ -421,7 +351,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
 }
 
 ///|
-fn command_sudoku(arguments : Array[String]) -> Command raise {
+async fn command_sudoku(arguments : Array[String]) -> Command {
   if arguments == ["-h"] || arguments == ["--help"] {
     return Help
   }
@@ -460,11 +390,13 @@ fn command_queens(arguments : Array[String]) -> Command raise {
   }
   print_text(stats_line(stats))
   ignore(proof)
+  ignore(process_fflush(0))
+  process_exit(result_exit_code(result))
   Exit(result_exit_code(result))
 }
 
 ///|
-fn command_encode(arguments : Array[String]) -> Command raise {
+async fn command_encode(arguments : Array[String]) -> Command {
   if arguments == ["-h"] || arguments == ["--help"] {
     return Help
   }
@@ -495,7 +427,7 @@ fn command_encode(arguments : Array[String]) -> Command raise {
 }
 
 ///|
-fn execute(arguments : Array[String]) -> Command raise {
+async fn execute(arguments : Array[String]) -> Command {
   if arguments.length() == 0 {
     return Help
   }
@@ -511,28 +443,25 @@ fn execute(arguments : Array[String]) -> Command raise {
 
 ///|
 fn main {
-  let raw_arguments = process_arguments()
-  let arguments : Array[String] = []
-  for argument in raw_arguments {
-    arguments.push(normalize_argument(argument))
-  }
+  let arguments = @env.args()
   let status = execute(arguments[1:].to_owned()) catch {
     @src.ParseError(message) => {
       print_error("quiescent: error: \{message}\n")
-      process_exit(2)
       Help
     }
     error => {
       print_error("quiescent: error: \{error}\n")
-      process_exit(2)
       Help
     }
   }
+  ignore(process_fflush(0))
+  let code = match status {
+    Help => 0
+    Exit(c) => c
+  }
+  process_exit(code)
   match status {
-    Help => {
-      print_help()
-      process_exit(0)
-    }
-    Exit(code) => process_exit(code)
+    Help => print_help()
+    Exit(_) => ()
   }
 }

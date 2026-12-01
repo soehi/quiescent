@@ -78,8 +78,10 @@ MoonBit 模块无需安装第三方依赖。先检查并构建：
 
 ```bash
 moon check --deny-warn
-moon test --target all
-moon build --target all --release
+moon test --target native
+moon test --target wasm-gc --release
+moon build --target native --release
+moon build --target wasm-gc --release
 ```
 
 CLI 位于 `cmd/main`，使用 `moon run cmd/main -- <参数>` 运行。
@@ -250,7 +252,7 @@ moon test --target wasm-gc --release
 moon build --target all --release
 ```
 
-CI 在 Ubuntu、macOS 和 Windows 上运行，覆盖类型检查、格式检查、全部目标的测试、`wasm-gc` release 测试和 release 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
+CI 在 Ubuntu、macOS 和 Windows 上运行，覆盖类型检查、格式检查、native 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
 
 格式检查：
 
