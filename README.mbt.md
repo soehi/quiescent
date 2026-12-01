@@ -1,4 +1,5 @@
 [![MoonBit](https://img.shields.io/badge/MoonBit-moonc%20v1.0.0--rc1-2563eb)](https://www.moonbitlang.com/)
+[![CI](https://github.com/soehi/quiescent/actions/workflows/ci.yml/badge.svg)](https://github.com/soehi/quiescent/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 # quiescent
@@ -29,17 +30,19 @@ quiescent 是一个使用 [MoonBit](https://www.moonbitlang.com/) 实现的**确
 
 ```text
 quiescent/
-├── src/                  # MoonBit 库、CLI 与编码器源码
+├── src/                  # MoonBit 核心库、DIMACS、编码器源码
+├── cmd/main/             # 原生 CLI
 ├── examples/             # 数独、N 皇后和 DIMACS 输入样例
 ├── docs/
-│   └── DEMO.md           # 可复现演示步骤
+│   ├── DEMO.md           # 可复现演示步骤
+│   └── GALLERY.md        # 实测成果与固定输出
 ├── .github/workflows/
 │   └── ci.yml            # 跨平台 CI
 ├── README.md             # 项目说明（本文件）
 ├── README.mbt.md         # moonbitlang.io 包页面简介
 ├── CHANGELOG.md          # 版本变更
 ├── NOTICE.md             # 归属与许可证说明
-├── moon.mod              # soehi/quiescent 0.1.0，source = .
+├── moon.mod              # soehi/quiescent 0.1.3，source = .
 └── LICENSE               # Apache-2.0
 ```
 
@@ -90,26 +93,26 @@ CLI 位于 `cmd/main`，使用 `moon run cmd/main -- <参数>` 运行。
 
 ### 库 API
 
-`Literal` 用正整数 `variable` 和 `negated` 表示；变量编号从 `1` 开始。`Clause` 包含文字数组和 `learnt` 标记，调用 `solve` 时原始子句的 `learnt` 必须为 `false`。
+在 `moon.mod` 中声明 `import { "soehi/quiescent/src" }`，并使用别名 `@src` 调用公开 API。`Literal` 用正整数 `variable` 和 `negated` 表示；变量编号从 `1` 开始。`Clause` 包含文字数组和 `learnt` 标记，调用 `solve` 时原始子句的 `learnt` 必须为 `false`。
 
 ```moonbit
 ///|
 fn main {
   let clauses = [
-    make_clause([literal(1)]),
-    make_clause([literal(1), literal(2)]),
-    make_clause([literal(1, negated=true), literal(2)]),
-    make_clause([literal(2, negated=true)]),
+    @src.make_clause([@src.literal(1)]),
+    @src.make_clause([@src.literal(1), @src.literal(2)]),
+    @src.make_clause([@src.literal(1, negated=true), @src.literal(2)]),
+    @src.make_clause([@src.literal(2, negated=true)]),
   ]
 
-  let (result, statistics, proof) = try solve(clauses, budget=100_000) catch { _ => abort("unexpected solve error") }
+  let (result, statistics, proof) = try @src.solve(clauses, budget=100_000) catch { _ => abort("unexpected solve error") }
 
   match result {
-    Sat(model) => println("SAT: \${model}")
-    Unsat => println("UNSAT")
-    Unknown(reason) => println("UNKNOWN: \${reason}")
+    @src.Sat(model) => println("SAT: \{model}")
+    @src.Unsat => println("UNSAT")
+    @src.Unknown(reason) => println("UNKNOWN: \{reason}")
   }
-  println("decisions=\${statistics.decisions} conflicts=\${statistics.conflicts}")
+  println("decisions=\{statistics.decisions} conflicts=\{statistics.conflicts}")
 }
 ```
 
@@ -130,7 +133,7 @@ fn main {
 ///|
 fn main {
   let clauses : Array[Clause] = [
-    make_clause([literal(1)]),
+    @src.make_clause([@src.literal(1)]),
     make_clause([literal(1, negated=true)]),
   ]
   let (result, statistics) =
@@ -265,7 +268,7 @@ git diff --exit-code
 
 ## 发布说明
 
-当前版本为 `0.1.0`，模块名 `soehi/quiescent`，源码目录 `src`，许可证 `Apache-2.0`。
+当前版本为 `0.1.3`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。
 
 发布流程：
 
