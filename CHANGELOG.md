@@ -16,6 +16,7 @@
 - CLI 新增 `solve --json`：单行输出结果、模型、统计和峰值内存，与 `--proof` / `--drup` 互斥。
 - 新增 `satisfies(clauses, model)`，供下游独立复核 SAT 模型；库在 `js` 目标下通过全部测试。
 - 新增 `solve_with_minimal_core` 与 `minimize_assumptions`：用删除式收缩把假设核心变为极小核心，统计按累计工作量报告。
+- 新增 [集成指南](docs/INTEGRATION.md)，记录 API 契约、超时语义、证书验收与部署检查清单。
 
 ## [0.2.0] - 2026-12-01
 

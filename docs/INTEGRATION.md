@@ -1,0 +1,134 @@
+# 集成指南
+
+本文面向把 quiescent 当作组件嵌入服务的开发者，说明 API 契约、失败语义、超时、证书验收与部署检查清单。算法与内部结构见 [ARCHITECTURE](../ARCHITECTURE.md)，可复现输出见 [DEMO](DEMO.md)。
+
+## 1. 适用场景
+
+适合：
+
+- 配置、选配、规则系统上线前的可满足性检查；
+- 需要把“无解”结论交给第三方独立复核的场景；
+- 教学、研究、约束原型，以及希望零第三方运行时依赖的嵌入方。
+
+不适合直接宣称工业级吞吐：未与成熟求解器做速度对照，未在公开工业实例集上验证，单线程、无增量求解。细节见第 8 节。
+
+## 2. 最小集成
+
+库入口在 `soehi/quiescent/src`。以 DIMACS 字符串为例：
+
+```moonbit
+///|
+fn check(config_cnf : String) -> Unit raise {
+  let clauses = @src.parse_dimacs(config_cnf)
+  let deadline = @src.make_deadline(milliseconds=50)
+  let (result, stats) = @src.solve_without_proof(
+    clauses,
+    budget=100_000,
+    deadline=Some(deadline),
+  )
+  match result {
+    @src.Sat(model) =>
+      if @src.satisfies(clauses, model) {
+        println("SAT: \{model.length()} assignments")
+      } else {
+        // 求解器返回的模型未通过本地复核，按内部错误处理。
+        raise Failure("model check failed")
+      }
+    @src.Unsat => println("UNSAT after \{stats.conflicts} conflicts")
+    @src.Unknown(reason) => println("UNKNOWN: \{reason}")
+  }
+}
+```
+
+`clauses` 必须只含原始子句；`learnt=true` 的输入会被拒绝。变量编号从 1 开始。
+
+## 3. 结果与错误契约
+
+| 返回 | 含义 | 调用方动作 |
+| --- | --- | --- |
+| `Sat(model)` | 找到满足全部子句的完整模型 | 用 `satisfies` 复核后可信任 |
+| `Unsat` | 已证明不可满足 | 需要外部证据时改用 `solve_with_drup` |
+| `Unknown(reason)` | 预算或墙钟上限耗尽 | 可增大预算/时限重试，或按失败处理 |
+
+`ParseError` 表示输入格式或参数错误（畸形 DIMACS、非正变量、负的截止时间等），应作为调用方输入问题处理，而不是求解失败。其他 `Failure` 表示 I/O 或环境错误。
+
+CLI 退出码：`0` 帮助/版本/编码成功，`10` SAT，`20` UNSAT，`1` Unknown，`2` 参数、输入或 I/O 错误。
+
+## 4. 超时与预算
+
+- `budget` 以冲突次数计量，是确定性上限。相同工具链与输入下结果可复现。
+- `Deadline` 以单调时钟计量，单位毫秒；设置后结果取决于机器速度。
+- 检查按冲突数（首次冲突后每 256 次）与决策数（每 4096 次）节流，因此不是硬实时保证；根层已经证明的冲突或已经找到的模型仍会返回确定结果。
+- `solve_with_deadline` 从函数进入时开始计时；需要覆盖输入读取与解析时，先创建 `make_deadline`，再把 `deadline~` 传给求解入口。CLI 的 `--timeout-ms` 即采用后者。
+- `--drup` 超时时 stdout 是不完整证书，**不得**作为 UNSAT 证据保存；只有退出码 `20` 且检查器通过时才有效。
+
+建议服务端同时设置墙钟上限与冲突预算：前者保护延迟，后者限制单次请求的计算量并保留可复现性。
+
+## 5. 假设与极小核心
+
+规则检查常需要回答“在已给定的选项下，哪些选项导致冲突”。`solve_with_assumptions` 返回导致 UNSAT 的假设子集，但不保证最小；`solve_with_minimal_core` 会逐项删除并复验，得到极小核心：
+
+```moonbit
+///|
+fn diagnose(clauses : Array[@src.Clause], chosen : Array[@src.Literal]) -> Unit raise {
+  let (result, stats, _, core) = @src.solve_with_minimal_core(
+    clauses,
+    chosen,
+    budget=200_000,
+  )
+  match result {
+    @src.Unsat => println("conflict core: \{core.length()} of \{chosen.length()} assumptions")
+    _ => println("no conflict; stats conflicts=\{stats.conflicts}")
+  }
+}
+```
+
+核心在 `Unsat` 时有效；`Unknown` 会保留未能删除的假设，因此核心仍然 UNSAT（可能不是极小）。收缩每次内部检查单独使用 `budget`，`deadline` 由所有检查共享，统计按累计工作量报告。
+
+## 6. 证书验收
+
+生成与检查：
+
+```powershell
+moon build --target native --release
+.\_build\native\release\build\cmd\main\main.exe solve --drup examples\bench\php_7_6.cnf > proof.drup
+python scripts\check_drup.py examples\bench\php_7_6.cnf proof.drup
+```
+
+证书流走 stdout、统计走 stderr。PowerShell 需要 7.4 或更新版本才能用 `>` 保留原始字节；旧版本请改用 Python 的 `subprocess` 重定向或 bash。
+
+检查器从原始 CNF 出发，逐条验证新增子句的 RUP、删除子句是否存在、行尾标记与最终空子句。它面向验收样例，是独立实现而非完整 DRAT/LRAT 检查器；不覆盖大实例的性能与内存行为。证书只对 `solve_with_drup` / `solve --drup` 的 `Unsat` 结果有效，假设求解的轨迹不构成原始 CNF 的证书。
+
+## 7. 观测指标
+
+- `Statistics`：决策、传播、冲突、重启、累计学习、累计删除、存活学习子句峰值。`peak_learnt_clauses` 是学习库内存占用的代理指标。
+- CLI 的 `c memory peak_rss_kb=N`：整个进程的峰值常驻内存，来自操作系统，仅原生 CLI 提供。
+- `solve --json`：单行结果、模型、统计与峰值内存，适合日志与流水线消费；与 `--proof`、`--drup` 互斥。
+
+示例：
+
+```text
+{"result":"unsat","stats":{"decisions":1032,"propagations":1867,"conflicts":834,"restarts":4,"learnt_clauses":833,"deleted_clauses":444,"peak_learnt_clauses":500},"peak_rss_kb":7364}
+```
+
+## 8. 边界与部署检查清单
+
+部署前应确认：
+
+1. 目标平台可构建并运行；库支持 native、`wasm-gc`、`js`，CLI 仅 native。
+2. 固定的 MoonBit 工具链版本与构建模式（debug/release）已记录。
+3. 服务端设置了 `deadline`；对延迟敏感的场景不要把 `budget` 当作时间限制。
+4. UNSAT 结论如需第三方验收，走 DRUP 证书与独立检查器流程，并保存原始 CNF。
+5. SAT 结论在返回前用 `satisfies` 复核。
+6. 已知限制：无增量求解、无并行、无预处理/inprocessing；未测公开工业实例集；Windows 上 `moon test --release --target native` 的测试驱动仍会因工具链问题以 `0xC0000005` 退出，release CLI 本身可运行。
+
+## 9. 回归与基准
+
+```powershell
+moon test --target native
+moon test --target wasm-gc --release
+moon test --target js
+python -I -B scripts\bench_solver.py --runs 10
+```
+
+基准脚本会校验退出码、统计确定性与峰值内存，输出含进程启动、解析、求解与输出时间。结果口径见 [BENCHMARKS](BENCHMARKS.md)。

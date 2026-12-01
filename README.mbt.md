@@ -41,6 +41,7 @@ quiescent/
 ├── docs/
 │   ├── BENCHMARKS.md     # 固定环境与命令的实测基准
 │   ├── DEMO.md           # 可复现演示步骤
+│   ├── INTEGRATION.md    # 嵌入服务的 API 契约与部署清单
 │   └── GALLERY.md        # 实测成果与固定输出
 ├── .github/workflows/
 │   └── ci.yml            # 跨平台 CI
@@ -96,7 +97,7 @@ moon build --target native --release
 moon build --target wasm-gc --release
 ```
 
-CLI 位于 `cmd/main`，使用 `moon run cmd/main -- <参数>` 运行。
+CLI 位于 `cmd/main`，使用 `moon run cmd/main -- <参数>` 运行。把库嵌入服务时的结果契约、超时语义、证书验收与部署清单见 [集成指南](docs/INTEGRATION.md)。
 
 ## 快速开始
 
