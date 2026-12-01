@@ -47,7 +47,7 @@ cat examples/formula.cnf | moon run cmd/main -- solve --budget 100000 --proof -
 观察点：
 
 - 输出应明确区分 `Sat`、`Unsat` 或 `Unknown`；
-- `Statistics` 应包含 `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses`；
+- `Statistics` 应包含 `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses`（累计学习数）、`deleted_clauses`（累计删除数）；
 - `--proof` 输出按顺序显示 `Add(learned_clause)`，最后以 `Final` 结束；
 - 不编造具体统计数字；同一工具链、输入和预算下重复运行应得到一致结果。
 
@@ -106,9 +106,29 @@ fn main {
 }
 ```
 
-预期行为：公式 `x1 ∧ ¬x1` 返回 `Unsat`，统计中 `conflicts` 为 `0`，轨迹以 `Final` 结束。该行为可直接从当前库 API 验证，不依赖 CLI 是否已经生成。
+预期行为：公式 `x1 ∧ ¬x1` 在根层传播时返回 `Unsat`，统计中 `conflicts` 为 `1`、`decisions` 为 `0`，轨迹以 `Final` 结束。该行为可直接从当前库 API 验证，不依赖 CLI 是否已经生成。
 
-## 6. 跨平台复现记录
+## 6. 假设求解
+
+```moonbit
+///|
+fn main {
+  // (x1 ∨ x2)
+  let clauses = [@src.make_clause([@src.literal(1), @src.literal(2)])]
+  // 假设 ¬x1 与 ¬x2
+  let assumptions = [
+    @src.literal(1, negated=true),
+    @src.literal(2, negated=true),
+  ]
+  let (result, _, _, core) =
+    @src.solve_with_assumptions(clauses, assumptions) |> unwrap()
+  println("${result}, core=${core}")
+}
+```
+
+预期返回 `Unsat`，`core` 是 `assumptions` 的一个子集，且 `clauses ∧ core` 仍为 UNSAT；核心不保证最小。SAT 时模型必然满足全部假设。
+
+## 7. 跨平台复现记录
 
 复现实验时记录以下信息：
 

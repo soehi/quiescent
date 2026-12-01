@@ -20,7 +20,10 @@ pub struct Statistics {
   propagations : Int32
   conflicts : Int32
   restarts : Int32
+  /// 累计学习到的子句数量（包含随后被精简删除的子句）。
   learnt_clauses : Int32
+  /// 被学习库精简删除的子句数量。
+  deleted_clauses : Int32
 }
 
 ///|
@@ -54,7 +57,20 @@ pub fn solve(
   clauses : Array[Clause],
   budget~ : Int32 = 100_000,
 ) -> (SolveResult, Statistics, Array[ProofStep]) raise {
-  solve_internal(clauses, budget, true)
+  let (result, stats, proof, _) = solve_internal(clauses, [], budget, true)
+  (result, stats, proof)
+}
+
+///|
+/// 假设求解。`assumptions` 按给定顺序作为决策文字压入决策层；返回值的第四项
+/// 是 UNSAT 时导致冲突的假设子集（不一定最小；空集表示原公式本身 UNSAT）。
+/// SAT 时模型必然满足全部假设；Unknown 或 SAT 时核心为空数组。
+pub fn solve_with_assumptions(
+  clauses : Array[Clause],
+  assumptions : Array[Literal],
+  budget~ : Int32 = 100_000,
+) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
+  solve_internal(clauses, assumptions, budget, true)
 }
 
 ///|
@@ -62,7 +78,7 @@ pub fn solve_without_proof(
   clauses : Array[Clause],
   budget~ : Int32 = 100_000,
 ) -> (SolveResult, Statistics) raise {
-  let (result, stats, _) = solve_internal(clauses, budget, false)
+  let (result, stats, _, _) = solve_internal(clauses, [], budget, false)
   (result, stats)
 }
 

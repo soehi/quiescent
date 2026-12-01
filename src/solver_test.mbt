@@ -232,3 +232,113 @@ test "empty formula is satisfiable" {
   let (result, _, _) = @src.solve([])
   assert_true(result is @src.Sat(model) && model.length() == 0)
 }
+
+///|
+fn core_is_unsat(
+  clauses : Array[@src.Clause],
+  core : Array[@src.Literal],
+) -> Bool raise {
+  let units : Array[@src.Clause] = []
+  for lit in core {
+    units.push(clause([lit]))
+  }
+  let combined : Array[@src.Clause] = []
+  for item in clauses {
+    combined.push(item)
+  }
+  for unit in units {
+    combined.push(unit)
+  }
+  let (result, _, _) = @src.solve(combined)
+  result is @src.Unsat
+}
+
+///|
+test "assumptions restrict the returned model" {
+  let clauses = [clause([@src.literal(1), @src.literal(2)])]
+  let assumptions = [@src.literal(1, negated=true)]
+  let (result, _, _, core) = @src.solve_with_assumptions(clauses, assumptions)
+  match result {
+    Sat(model) => {
+      assert_true(model_satisfies(clauses, model))
+      assert_true(core.length() == 0)
+      let assignment = Array::make(model.length() + 1, -1)
+      for lit in model {
+        assignment[lit.variable] = if lit.negated { 0 } else { 1 }
+      }
+      for assumption in assumptions {
+        let value = assignment[assumption.variable]
+        assert_true(
+          (assumption.negated && value == 0) ||
+          (!assumption.negated && value == 1),
+        )
+      }
+    }
+    _ => fail("expected SAT under assumption")
+  }
+}
+
+///|
+test "unsat assumptions return a valid core subset" {
+  let clauses = [clause([@src.literal(1), @src.literal(2)])]
+  let assumptions = [
+    @src.literal(1, negated=true),
+    @src.literal(2, negated=true),
+  ]
+  let (result, _, _, core) = @src.solve_with_assumptions(clauses, assumptions)
+  assert_true(result is @src.Unsat)
+  assert_true(core.length() > 0)
+  for lit in core {
+    let mut found = false
+    for assumption in assumptions {
+      if assumption == lit {
+        found = true
+      }
+    }
+    assert_true(found)
+  }
+  assert_true(core_is_unsat(clauses, core) catch { _ => false })
+}
+
+///|
+test "assumption conflicting with root unit is reported" {
+  let clauses = [clause([@src.literal(1)])]
+  let (result, _, _, core) = @src.solve_with_assumptions(clauses, [
+    @src.literal(1, negated=true),
+  ])
+  assert_true(result is @src.Unsat)
+  assert_eq(core, [@src.literal(1, negated=true)])
+}
+
+///|
+test "unsat formula alone yields empty core" {
+  let clauses = [
+    clause([@src.literal(1)]),
+    clause([@src.literal(1, negated=true)]),
+  ]
+  let (result, _, _, core) = @src.solve_with_assumptions(clauses, [
+    @src.literal(2),
+  ])
+  assert_true(result is @src.Unsat)
+  assert_eq(core.length(), 0)
+}
+
+///|
+test "assumptions may mention variables absent from clauses" {
+  let clauses = [clause([@src.literal(1), @src.literal(2)])]
+  let (result, _, _, _) = @src.solve_with_assumptions(clauses, [@src.literal(3)])
+  match result {
+    Sat(model) => {
+      assert_eq(model.length(), 3)
+      assert_true(model_satisfies(clauses, model))
+      assert_eq(model[2], @src.literal(3))
+    }
+    _ => fail("expected SAT with fresh assumption variable")
+  }
+}
+
+///|
+test "invalid assumption variables raise" {
+  @test.assert_raise(() => @src.solve_with_assumptions([], [@src.literal(0)]))
+  @test.assert_raise(() => @src.solve_with_assumptions([], [@src.literal(-3)]))
+}

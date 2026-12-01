@@ -145,3 +145,130 @@ test "deterministic random formulas match brute force" {
     }
   }
 }
+
+///|
+fn with_unit_clauses(
+  clauses : Array[@src.Clause],
+  literals : Array[@src.Literal],
+) -> Array[@src.Clause] {
+  let combined : Array[@src.Clause] = []
+  for clause in clauses {
+    combined.push(clause)
+  }
+  for lit in literals {
+    combined.push(@src.make_clause([lit]))
+  }
+  combined
+}
+
+///|
+test "deterministic random assumptions match brute force and cores are valid" {
+  let mut seed = 987_654_321
+  for _ in 0..<2_000 {
+    seed = seed % 32_768 * 48_271 % 2_147_483_647
+    let variables = 3 + (seed % 3).to_int()
+    let count = 1 + ((seed >> 8) % 14).to_int()
+    let clauses : Array[@src.Clause] = []
+    let mut c = 0
+    while c < count {
+      seed = seed % 32_768 * 48_271 % 2_147_483_647
+      let size = 1 + ((seed >> 16) % 4).to_int()
+      let lits : Array[@src.Literal] = []
+      let mut k = 0
+      while k < size {
+        seed = seed % 32_768 * 48_271 % 2_147_483_647
+        let v = 1 + (seed >> 24) % variables
+        lits.push(@src.literal(v, negated=((seed >> 3) & 1) == 1))
+        k += 1
+      }
+      clauses.push(@src.make_clause(lits))
+      c += 1
+    }
+    let assumptions : Array[@src.Literal] = []
+    for v in 1..<=variables {
+      seed = seed % 32_768 * 48_271 % 2_147_483_647
+      if ((seed >> 5) & 3) == 0 {
+        assumptions.push(@src.literal(v, negated=((seed >> 7) & 1) == 1))
+      }
+    }
+    let expected = brute_sat(with_unit_clauses(clauses, assumptions), variables)
+    let (result, _, _, core) = @src.solve_with_assumptions(clauses, assumptions) catch {
+      @src.ParseError(message) => fail("solve failed: \{message}")
+      error => fail("solve failed: \{error}")
+    }
+    match result {
+      @src.Sat(model) => {
+        assert_true(expected, msg="false SAT under assumptions")
+        for lit in assumptions {
+          let got = model[lit.variable - 1]
+          assert_true(
+            got.variable == lit.variable && got.negated == lit.negated,
+            msg="model violates an assumption",
+          )
+        }
+        for clause in clauses {
+          let mut hit = false
+          for lit in clause.literals {
+            let got = model[lit.variable - 1]
+            if got.variable == lit.variable && got.negated == lit.negated {
+              hit = true
+            }
+          }
+          assert_true(hit, msg="model violates a clause")
+        }
+      }
+      @src.Unsat => {
+        assert_true(!expected, msg="false UNSAT under assumptions")
+        for lit in core {
+          let mut found = false
+          for assumption in assumptions {
+            if assumption == lit {
+              found = true
+            }
+          }
+          assert_true(found, msg="core contains a non-assumption literal")
+        }
+        assert_true(
+          !brute_sat(with_unit_clauses(clauses, core), variables),
+          msg="core does not reproduce UNSAT",
+        )
+      }
+      @src.Unknown(reason) => fail("unexpected Unknown: \{reason}")
+    }
+  }
+}
+
+///|
+/// 鸽巢原理 PHP(pigeons, holes)（pigeons = holes + 1）是经典 UNSAT 实例。
+fn pigeonhole(pigeons : Int32, holes : Int32) -> Array[@src.Clause] {
+  let clauses : Array[@src.Clause] = []
+  for p in 0..<pigeons {
+    let lits : Array[@src.Literal] = []
+    for h in 0..<holes {
+      lits.push(@src.literal(p * holes + h + 1))
+    }
+    clauses.push(@src.make_clause(lits))
+  }
+  for h in 0..<holes {
+    for p in 0..<pigeons {
+      for q in (p + 1)..<pigeons {
+        clauses.push(
+          @src.make_clause([
+            @src.literal(p * holes + h + 1, negated=true),
+            @src.literal(q * holes + h + 1, negated=true),
+          ]),
+        )
+      }
+    }
+  }
+  clauses
+}
+
+///|
+test "learnt database deletion preserves UNSAT correctness" {
+  let clauses = pigeonhole(7, 6)
+  let (result, stats, _) = @src.solve(clauses, budget=50_000)
+  assert_true(result is @src.Unsat)
+  assert_true(stats.deleted_clauses > 0)
+  assert_true(stats.learnt_clauses > stats.deleted_clauses)
+}

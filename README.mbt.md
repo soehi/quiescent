@@ -4,12 +4,12 @@
 
 # quiescent
 
-quiescent 是一个使用 [MoonBit](https://www.moonbitlang.com/) 实现的**确定性、顺序 CDCL SAT 求解器**。它以纯语义（内部使用可变数组）的 `solve(clauses, budget)` 为核心，返回可满足性结果、求解统计和结构化学习子句轨迹，并提供 DIMACS CNF 解析/输出、CNF 约束构建器、数独/N 皇后编码与命令行工具。
+quiescent 是一个使用 [MoonBit](https://www.moonbitlang.com/) 实现的**确定性、顺序 CDCL SAT 求解器**。它以纯语义（内部使用可变数组）的 `solve(clauses, budget)` 为核心，返回可满足性结果、求解统计和结构化学习子句轨迹，并提供 `solve_with_assumptions` 假设求解、DIMACS CNF 解析/输出、CNF 约束构建器、数独/N 皇后编码与命令行工具。
 
 项目的目标不是替代商业或工业级 SAT 求解器，而是提供一个无第三方运行时依赖、便于阅读和实验的求解器，服务于：
 
 - MoonBit 函数式编程与算法教学；
-- CDCL、冲突分析、 watches、重启策略和求解统计的学习；
+- CDCL、冲突分析、watched literals、重启策略和求解统计的学习；
 - 确定性实验、可复现研究与约束求解原型；
 - 从简单 CNF 到数独、N 皇后等组合问题的编码实践。
 
@@ -17,9 +17,12 @@ quiescent 是一个使用 [MoonBit](https://www.moonbitlang.com/) 实现的**确
 
 ## 核心特性
 
-- **顺序 CDCL 内核**：单线程执行，非并行求解器；实现冲突分析、学习子句、watched literals、活动度启发式与 Luby 重启。
-- **确定性设计**：变量按编号顺序选择，容器遍历顺序固定；相同 MoonBit 工具链、输入与预算下，可复现学习子句与统计。
+- **顺序 CDCL 内核**：单线程执行，非并行求解器；实现冲突分析、学习子句、watched literals、VSIDS 活动度启发式、LBD 学习库精简与 Luby 重启。
+- **VSIDS 二叉最大堆**：决策变量从堆顶取出，活动度高者优先；活动度相等时变量编号小者优先，与早期线性扫描的 tie-break 完全一致。
+- **学习库管理**：restart 时按 LBD 精简学习子句，保留单元、二值、低 LBD（<= 4）与仍被引用的子句；`Statistics.deleted_clauses` 记录累计删除数。
+- **确定性设计**：变量选择由固定比较器决定，容器遍历顺序固定；相同 MoonBit 工具链、输入与预算下，可复现学习子句与统计。
 - **结构化证明轨迹**：`solve` 返回 `Array[ProofStep]`，记录 `Add(learned_clause)` 与 `Final`；也可通过 `solve_without_proof` 关闭记录。
+- **假设求解**：`solve_with_assumptions` 在给定假设下求解，UNSAT 时返回导致冲突的假设子集（非最小核心）。
 - **纯语义（内部使用可变数组）入口**：`solve` 接收原始子句并返回新结果，不要求调用方管理搜索状态；轨迹记录可单独关闭。
 - **可组合接口**：提供 SAT 库 API、DIMACS 文本处理和 CNF 约束构建器。
 - **内置示例与 CLI**：覆盖数独、N 皇后与 DIMACS CNF。
@@ -30,19 +33,23 @@ quiescent 是一个使用 [MoonBit](https://www.moonbitlang.com/) 实现的**确
 
 ```text
 quiescent/
-├── src/                  # MoonBit 核心库、DIMACS、编码器源码
+├── src/                  # MoonBit 核心库、DIMACS、编码器源码与测试
 ├── cmd/main/             # 原生 CLI
 ├── examples/             # 数独、N 皇后和 DIMACS 输入样例
+│   └── bench/            # 固定种子随机 3-SAT 与 PHP 基准输入
 ├── docs/
+│   ├── BENCHMARKS.md     # 固定环境与命令的实测基准
 │   ├── DEMO.md           # 可复现演示步骤
 │   └── GALLERY.md        # 实测成果与固定输出
 ├── .github/workflows/
 │   └── ci.yml            # 跨平台 CI
-├── README.md             # 项目说明（本文件）
-├── README.mbt.md         # moonbitlang.io 包页面简介
+├── ARCHITECTURE.md       # 分层、算法与确定性来源
+├── 申报书.md             # 竞赛申报书
+├── README.md             # 项目说明（仓库首页）
+├── README.mbt.md         # moonbitlang.io 包页面简介（本文件）
 ├── CHANGELOG.md          # 版本变更
 ├── NOTICE.md             # 归属与许可证说明
-├── moon.mod              # soehi/quiescent 0.1.3，source = .
+├── moon.mod              # soehi/quiescent 0.2.0，source = .
 └── LICENSE               # Apache-2.0
 ```
 
@@ -123,7 +130,7 @@ fn main {
 | `Sat(Array[Literal])` | 找到满足所有子句的模型；正文字表示变量为真，负文字表示变量为假 |
 | `Unsat` | 公式不可满足 |
 | `Unknown(String)` | 未得到确定结论，例如冲突预算耗尽 |
-| `Statistics` | `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses` |
+| `Statistics` | `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses`（累计学习数）、`deleted_clauses`（累计删除数） |
 | `ProofStep::Add(Array[Literal])` | 添加一条学习子句 |
 | `ProofStep::Final` | 搜索结束标记；需结合 `SolveResult` 判断 SAT 或 UNSAT |
 
@@ -141,6 +148,32 @@ fn main {
   println("${result}, ${statistics}")
 }
 ```
+
+假设求解返回四元组，第四项是 UNSAT 时导致冲突的假设子集（不一定最小；空集表示原公式本身 UNSAT）：
+
+```moonbit
+///|
+fn main {
+  // (x1 ∨ x2)
+  let clauses = [
+    @src.make_clause([@src.literal(1), @src.literal(2)]),
+  ]
+  // 假设 ¬x1 与 ¬x2 同时成立
+  let assumptions = [
+    @src.literal(1, negated=true),
+    @src.literal(2, negated=true),
+  ]
+  let (result, statistics, proof, core) =
+    @src.solve_with_assumptions(clauses, assumptions, budget=100_000)
+  match result {
+    @src.Unsat => println("core=\{core}")
+    @src.Sat(model) => println("SAT: \{model}")
+    @src.Unknown(reason) => println("UNKNOWN: \{reason}")
+  }
+}
+```
+
+`core` 中的文字全部来自 `assumptions`；`clauses ∧ core` 仍为 UNSAT。SAT 模型必然满足全部假设。假设阶段不增加 `decisions` 计数，但会占用决策层。
 
 ### CLI
 
@@ -190,7 +223,7 @@ p cnf 2 4
 -2 0
 ```
 
-该公式不可满足：前两条子句推出 `x2`，最后一条要求 `¬x2`。
+该公式不可满足：第 1 条子句推出 `x1`，第 3 条子句随之推出 `x2`，与最后一条 `¬x2` 冲突。
 
 可保存为 `examples/formula.cnf` 后运行：
 
@@ -204,10 +237,10 @@ quiescent solve --proof examples/formula.cnf
 
 ### 确定性来自哪里
 
-- 变量按编号升序扫描，活动度相同时优先选择较小变量；
+- VSIDS 二叉最大堆按固定总序取变量：活动度高者优先，相等时变量编号小者优先；
 - 子句和文字顺序固定，不使用随机决策或时间种子；
-- 冲突分析、重启和轨迹记录均采用确定的顺序控制；
-- 没有后台线程、并行搜索或依赖哈希表随机迭代的调度。
+- 冲突分析、LBD 精简、Luby 重启和轨迹记录均采用确定的顺序控制；
+- watch 表只做按键查取，不迭代哈希表；没有后台线程、并行搜索或依赖哈希迭代顺序的调度。
 
 因此，**相同输入、相同工具链、相同预算**下，模型、统计与学习子句序列应保持一致。浮点活动度计算仍受目标平台浮点实现影响，跨平台逐位一致不作为本版本的承诺。
 
@@ -215,11 +248,14 @@ quiescent solve --proof examples/formula.cnf
 
 | 字段 | 含义 |
 | --- | --- |
-| `decisions` | 决策次数 |
-| `propagations` | 传播调用次数 |
+| `decisions` | 普通分支决策次数（不含假设阶段） |
+| `propagations` | 传播轮次调用次数（不是蕴含文字数） |
 | `conflicts` | 冲突次数 |
 | `restarts` | 重启次数 |
-| `learnt_clauses` | 学习子句数量 |
+| `learnt_clauses` | 累计学习子句数量（含随后被精简删除的子句） |
+| `deleted_clauses` | 学习库精简累计删除的子句数量 |
+
+当前存活的学习子句数为 `learnt_clauses - deleted_clauses`（原始子句永不删除）。
 
 ### 证明轨迹的边界
 
@@ -235,7 +271,7 @@ quiescent solve --proof examples/formula.cnf
 quiescent 定位为教学和研究工具，**不是商业或工业 SAT 求解器**：
 
 - 顺序执行，不利用多核或 GPU；
-- 活动度与变量选择采用简单扫描，未实现工业级二叉堆、变量相位保存等优化；
+- 已实现二叉堆 VSIDS、phase saving 与 LBD 精简；尚未实现子句最小化、EMA/glucose 式动态重启、inprocessing 等工业级优化；
 - 轨迹、模型和子句均使用 MoonBit 数据结构，大规模实例的内存占用需要实测；
 - `budget` 是冲突预算，不是墙钟时间限制，预算耗尽返回 `Unknown`；
 - 未针对大规模基准做性能声明；本项目不宣称任何未经测试的速度、吞吐或可扩展性指标。
@@ -256,6 +292,8 @@ moon build --target native --release
 moon build --target wasm-gc --release
 ```
 
+当前共 64 项测试（native / wasm-gc），覆盖：2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
+
 CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
 
 格式检查：
@@ -269,7 +307,7 @@ git diff --exit-code
 
 ## 发布说明
 
-当前版本为 `0.1.3`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。
+当前版本为 `0.2.0`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。
 
 发布流程：
 

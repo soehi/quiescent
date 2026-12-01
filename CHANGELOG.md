@@ -2,6 +2,28 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0] - 2026-12-01
+
+### 新增
+
+- 新增 `solve_with_assumptions(clauses, assumptions, budget~)`：按给定顺序把假设作为决策文字，返回 `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`；UNSAT 时第四项是导致冲突的假设子集（不一定最小，空集表示原公式本身 UNSAT）。
+- `Statistics` 新增 `deleted_clauses` 字段，记录学习库精简累计删除的子句数；`learnt_clauses` 明确为累计学习数（含已删除）。
+- CLI 统计行新增 `deleted=N`。
+- 新增根目录 `ARCHITECTURE.md`、`docs/BENCHMARKS.md`、`申报书.md`。
+- 新增 `examples/bench/` 固定输入：固定种子随机 3-SAT 与 PHP(7,6)。
+- 新增 VSIDS 二叉最大堆、LBD 学习库精简、假设求解、边界/畸形 DIMACS 输入的白盒与黑盒测试。
+
+### 改进
+
+- 决策变量选择由线性扫描改为二叉最大堆；比较规则保持“活动度大者优先，相等时变量编号小者优先”，在边界修复前实测固定样例的模型与统计逐项不变。
+- 学习库在 restart 时按 LBD 精简：保留单元、二值、LBD <= 4 以及仍被根层赋值引用的子句；每 500 次冲突最多触发一次，默认删除 LBD > 4 且长度 > 2 的子句。
+- 测试从 40 项扩展到 64 项，覆盖空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS、随机假设核心差分验证与学习库删除回归。
+
+### 修复
+
+- 修复回溯/重启后 `boundaries` 未截断导致的决策层边界错位。该缺陷会让后续回溯弹错 trail 位置，造成重复赋值与冲突分析失败；在 100 变量固定种子随机 3-SAT 上稳定复现“缺少蕴含原因”。修复后 8 皇后统计由 `decisions=106 conflicts=100` 降为 `decisions=25 conflicts=13`，模型经测试独立验证满足全部约束。
+- `enqueue_learnt` 增加内部断言：断言文字在回溯后必须未赋值。
+
 ## [0.1.1] - 2026-11-30
 
 ### 修复

@@ -94,7 +94,8 @@ fn literal_line(prefix : String, literals : Array[@src.Literal]) -> String {
 ///|
 fn stats_line(stats : @src.Statistics) -> String {
   "c stats decisions=\{stats.decisions} propagations=\{stats.propagations} " +
-  "conflicts=\{stats.conflicts} restarts=\{stats.restarts} learnt=\{stats.learnt_clauses}\n"
+  "conflicts=\{stats.conflicts} restarts=\{stats.restarts} learnt=\{stats.learnt_clauses} " +
+  "deleted=\{stats.deleted_clauses}\n"
 }
 
 ///|

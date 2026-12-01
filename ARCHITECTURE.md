@@ -1,0 +1,156 @@
+# quiescent 架构说明
+
+本文描述 `soehi/quiescent 0.2.0` 的分层、核心数据结构、搜索流程与确定性来源。项目是顺序 CDCL 求解器，定位为教学/研究工具，不是工业级 SAT 求解器。
+
+## 1. 分层
+
+| 层 | 文件 | 职责 |
+| --- | --- | --- |
+| 公共类型 | `src/types.mbt` | `Literal`、`Clause`、`Statistics`、`SolveResult`、`ProofStep`、公开 API |
+| CDCL 内核 | `src/solver.mbt` | 归一化、watched literals、传播、first-UIP、VSIDS 堆、重启、学习库精简、假设求解 |
+| DIMACS | `src/dimacs.mbt` | 带行列/偏移诊断的 CNF 解析与序列化 |
+| CNF 构建器 | `src/cnf.mbt` | 顺序分配变量、收集子句 |
+| 组合编码 | `src/puzzles.mbt` | 9×9 数独与 N 皇后到 CNF |
+| CLI | `cmd/main/main.mbt` | `solve`、`sudoku`、`queens`、`encode`，退出码 10/20 |
+| 测试 | `src/*_test.mbt` | 黑盒、白盒、随机差分与边界输入 |
+
+公开入口：
+
+- `solve(clauses, budget~)` → `(SolveResult, Statistics, Array[ProofStep])`
+- `solve_with_assumptions(clauses, assumptions, budget~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
+- `solve_without_proof(clauses, budget~)` → `(SolveResult, Statistics)`
+
+## 2. 数据表示
+
+- `Literal { variable : Int32, negated : Bool }`，变量编号从 1 开始。
+- 编码 `lit_code(lit) = variable * 2 + (negated ? 1 : 0)`，用于 trail、seen 与 watch 键；`literal_from_code` 还原。
+- `Clause { literals : Array[Literal], learnt : Bool }`。求解器内部拒绝输入中的 `learnt=true`。
+- 子句输入先经过 `normalize_clauses`：拒绝非正变量、去重同一变量、整句重言式直接丢弃，并返回实际最大变量编号。
+
+与 `clauses` 平行的运行时数组：
+
+| 数组 | 含义 |
+| --- | --- |
+| `deleted : Array[Bool]` | 学习子句是否已被精简删除 |
+| `lbds : Array[Int32]` | 学习子句加入时的 LBD |
+| `assign` | `-1` 未赋值 / `0` 假 / `1` 真 |
+| `levels` | 决策层，根层为 0 |
+| `reasons` | 蕴含该赋值的子句下标；决策文字为 `-1` |
+| `trail` | 已赋值文字 code，按赋值顺序 |
+| `boundaries` | 每个决策层的 trail 起始下标 |
+| `saved` | phase saving 的偏好极性 |
+| `activity` | VSIDS 活动度（`Double`） |
+
+## 3. Watched literals
+
+每个子句监视两个字面量 `literals[0]`、`literals[1]`。watch 表的键是“被监视文字取反后的 code”，即当该文字变假时，键对应的赋值使被监视文字为假。
+
+- 添加子句时，为两个被监视文字分别 `add_watch(negate_lit(lit), clause_index)`。
+- 传播处理 trail 中的真文字 `code`，取出 `watches[code]`，对每个子句检查哪个被监视文字为假。
+- 若另一个被监视文字为真，子句已满足，保留 watch。
+- 否则在其余文字中寻找“真或未赋值”的替换文字；找到则把假文字移出 watch 位置并 `add_watch` 新文字。
+- 找不到替换且另一文字为假 → 冲突；另一文字未赋值 → 蕴含并入队。
+- 已删除子句在传播时直接跳过，并从 watch 数组的原地压缩中剔除（惰性清理）。
+
+watch 数组的顺序由子句加入顺序与传播时的移动顺序决定，不使用哈希迭代顺序。
+
+## 4. 搜索主循环
+
+每轮：
+
+1. `propagate`：处理 `qhead` 之后的 trail 文字，返回冲突子句下标或 `None`。
+2. 有冲突：
+   - 若 `decision_level == 0`：返回 `Unsat`（假设模式下核心为空集）。
+   - 超过 `budget`：返回 `Unknown`。
+   - `analyze` 做 first-UIP，得到学习子句与回溯层。
+   - 回溯到目标层，学习子句入队。
+   - 达到重启阈值则 restart；达到精简阈值则精简学习库。
+3. 无冲突：
+   - 若仍有假设未处理，按顺序把假设作为决策文字压入新决策层；已为真的假设建立空决策层以保持“假设下标 = 决策层”。
+   - 否则从 VSIDS 堆取活动度最高且编号最小的未赋值变量，按 phase saving 的极性决策。
+   - 堆空且无未赋值变量 → SAT，构造模型并独立校验全部输入子句。
+
+回溯（`cancel_until`）会撤销 trail 尾部赋值、恢复 phase saving、把变量重新插入 VSIDS 堆，并截断 `boundaries` 到目标层。0.2.0 修复了此前 `boundaries` 未截断的缺陷：旧实现把新决策层边界追加到错误下标，导致后续回溯弹错 trail 位置、重复赋值，并在部分随机公式上触发冲突分析失败。
+
+## 5. First-UIP 冲突分析
+
+`analyze` 从冲突子句出发：
+
+- 对当前子句的文字：已见过（按变量）或根层文字跳过；当前决策层文字计入 `path_count`；更低层文字加入学习子句。
+- 从 trail 顶部向下寻找最近一个 `seen` 文字，作为下一个要消解的文字 `p`；清除其 `seen`，`path_count -= 1`。
+- 若仍有当前层文字，取 `reasons[p]` 继续消解；缺少原因则报内部诊断错误。
+- 循环结束后 `learnt[0] = ¬p`，即第一个 UIP 的否定。
+- 学习子句长度 > 1 时，把第二高决策层的文字交换到 `learnt[1]`，回溯层取该文字的决策层。
+
+根层文字不参与学习子句，因此学习子句是原公式的逻辑推论。学习子句进入 `ProofStep::Add`；`Final` 标记搜索终止。该轨迹用于教学观察，不是 DRUP/DRAT 证明。
+
+## 6. VSIDS 二叉最大堆
+
+`VarHeap` 保存 `heap`（变量编号）、`position`（变量在堆中的下标）、`present`（是否在堆中）。
+
+比较器是固定总序：
+
+```text
+better(a, b) = activity[a] > activity[b]
+           或 activity[a] == activity[b] 且 a < b
+```
+
+即活动度高者优先，活动度相等时变量编号小者优先。该规则与早期线性扫描的 `>` 比较完全一致，因此堆化本身不改变决策序列。
+
+- 搜索开始前按编号 1..max_var 插入全部变量。
+- 决策时反复 `pop`，跳过已赋值变量；取到第一个未赋值变量作为决策。
+- `cancel_until` 把被撤销赋值的变量重新插入堆（`present` 为假时）。
+- 冲突分析中每次 bump 活动度后，若变量仍在堆中则上浮恢复堆序。
+- 变量被弹出后 `present=false`；重新插入时按当前活动度恢复位置。
+- 活动度超过 `1e100` 时整体乘以 `1e-100`，相对顺序不变，堆仍有效。
+
+## 7. 重启、phase saving 与学习库
+
+- **Luby 重启**：`next_restart = conflicts + 100 * luby(2, restart_index)`；restart 撤销到根层，`decision_level = 0`，并截断 `boundaries`。
+- **Phase saving**：回溯时记录变量的最后赋值极性，后续决策沿用。
+- **LBD**：学习子句中出现过的不同决策层数量，用戳记数组计算，避免每次清空。
+- **精简策略**：restart 时若 `conflicts >= next_cleanup`（初始 500，之后每次 +500）：
+  - 保留原始子句、单元子句、二值子句、`LBD <= 4` 的子句；
+  - 保留当前仍作为根层赋值原因的子句（locked）；
+  - 保留刚刚学到的新子句（protect）；
+  - 其余 `LBD > 4` 且长度 > 2 的学习子句标记删除。
+- 删除只做标记并从 watch 惰性剔除，不移动子句数组；被删子句的文字仍可供既有原因的冲突分析读取。
+- `Statistics.learnt_clauses` 是累计学习数（含已删除），`deleted_clauses` 是累计删除数，存活学习子句数为二者之差。
+
+## 8. 假设求解与核心
+
+`solve_with_assumptions` 把每个假设按给定顺序作为决策文字，占一个决策层：
+
+- 假设变量未赋值：以期望极性赋值，不增加 `decisions` 统计。
+- 假设已为真：建立空决策层，继续下一个假设。
+- 假设已为假：调用 `analyze_final` 沿蕴含图反向收集参与冲突的决策文字，返回假设子集。
+- 回溯到假设层之后，主循环会重新处理对应下标的假设，行为与 MiniSat 的 assumptions 流程一致。
+- 根层冲突说明原公式本身 UNSAT，返回空核心。
+- 核心保证：核心文字全部来自假设，且 `clauses ∧ core` 为 UNSAT；不保证最小。
+- SAT 时模型会额外校验满足全部假设。
+
+## 9. 确定性来源
+
+1. **变量选择**：VSIDS 堆使用固定总序，无随机或时间种子。
+2. **容器顺序**：子句数组、trail、watch 数组、追溯顺序全部按插入/传播顺序确定；哈希表只做按键查取，不迭代。
+3. **重启与精简**：Luby 序列与冲突计数确定；精简条件、扫描顺序与保留规则确定。
+4. **浮点**：活动度使用 `Double`，累计与缩放顺序固定；同一工具链与目标上可复现。跨平台浮点实现差异可能导致活动度出现极小偏差，因此不承诺跨平台逐位一致。
+5. **随机测试**：随机公式与假设使用固定线性同余种子，不使用系统时间。
+
+同一 MoonBit 工具链、相同输入与预算下，模型、统计和学习子句序列应一致。
+
+## 10. 正确性保障
+
+- 输入归一化：去重、丢弃重言式、拒绝非法变量。
+- SAT 模型在返回前由 `validate_model` 重新检查全部输入子句。
+- `enqueue_learnt` 断言断言文字在回溯后未赋值，防止重复赋值。
+- 测试覆盖：2 变量全部子集穷举、20,000 个固定种子随机公式对暴力枚举、2,000 个随机假设核心差分、PHP(7,6) 学习库删除回归，以及空/畸形 DIMACS 输入。
+- 学习子句删除不改变可满足性；PHP(7,6) 等 UNSAT 实例在大量删除后仍返回 UNSAT。
+
+## 11. 边界与不宣称
+
+- 单线程、顺序搜索，不利用多核/GPU。
+- `budget` 是冲突预算，不是墙钟时间限制。
+- 未实现子句最小化、EMA/glucose 动态重启、inprocessing、增量求解等工业特性。
+- `ProofStep` 不是 DRUP/DRAT 证书，不能交给外部证明检查器独立验证。
+- 不声明工业级性能、可扩展性或与商业求解器的对比结论。

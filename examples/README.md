@@ -9,6 +9,10 @@
 | `formula.cnf` | 不可满足的两变量 DIMACS CNF | 验证解析、UNSAT、统计与 proof trace |
 | `formula_sat.cnf` | 可满足的两变量 DIMACS CNF | 验证 SAT 模型与退出码 |
 | `unsat.sudoku` | 含冲突给定的数独 | 验证不可满足编码 |
+| `bench/random_3sat_100_426_seed12345.cnf` | 固定种子随机 3-SAT（100 变量、426 子句） | 确定性基准 |
+| `bench/php_7_6.cnf` | 鸽巢原理 PHP(7,6) | UNSAT 与学习库删除基准 |
+
+`bench/` 下的文件由固定种子脚本生成，生成方式与实测统计见 [docs/BENCHMARKS.md](../docs/BENCHMARKS.md)。
 
 ## 运行
 
@@ -18,6 +22,8 @@
 moon run cmd/main -- solve --budget 100000 --proof examples/formula.cnf
 moon run cmd/main -- sudoku examples/solved.sudoku
 moon run cmd/main -- queens 8
+moon run cmd/main -- solve --budget 100000 examples/bench/random_3sat_100_426_seed12345.cnf
+moon run cmd/main -- solve --budget 100000 examples/bench/php_7_6.cnf
 moon run cmd/main -- encode sudoku examples/solved.sudoku > sudoku.cnf
 ```
 
