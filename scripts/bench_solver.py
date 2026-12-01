@@ -17,16 +17,19 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CLI = (
-    ROOT
-    / "_build"
-    / "native"
-    / "release"
-    / "build"
-    / "cmd"
-    / "main"
-    / ("main.exe" if os.name == "nt" else "main")
-)
+
+
+def resolve_cli():
+    """MoonBit emits main.exe on every platform; accept a bare name as fallback."""
+    base = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "main"
+    for name in ("main.exe", "main"):
+        candidate = base / name
+        if candidate.is_file():
+            return candidate
+    return base / ("main.exe" if os.name == "nt" else "main")
+
+
+CLI = resolve_cli()
 STATS = re.compile(rb"c stats (.+)")
 MEMORY = re.compile(rb"c memory peak_rss_kb=(\d+)")
 CASES = [
