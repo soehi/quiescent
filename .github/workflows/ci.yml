@@ -73,6 +73,9 @@ jobs:
           check 10 "$cli" sudoku examples/solved.sudoku
           check 0 "$cli" encode queens 4
           check 2 "$cli" solve --invalid-option
+          check 1 "$cli" solve --timeout-ms 0 --budget 1000000 examples/bench/php_7_6.cnf
+          check 2 "$cli" solve --timeout-ms -1 examples/formula.cnf
+          check 20 "$cli" solve --timeout-ms 60000 examples/bench/php_7_6.cnf
           check 20 "$cli" solve --drup examples/bench/php_7_6.cnf > _build/php_7_6.drup
           python scripts/check_drup.py examples/bench/php_7_6.cnf _build/php_7_6.drup
           printf '0\n' > _build/invalid.drup

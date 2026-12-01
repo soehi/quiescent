@@ -62,7 +62,14 @@ pub fn solve_with_drup(
   clauses : Array[Clause],
   emit~ : (String) -> Unit raise,
   budget~ : Int32 = 100_000,
+  deadline~ : Deadline? = None,
 ) -> (SolveResult, Statistics) raise {
-  let (result, stats, _) = solve_core(clauses, [], budget, Drup(emit))
+  let (result, stats, _) = solve_core(
+    clauses,
+    [],
+    budget,
+    Drup(emit),
+    deadline~,
+  )
   (result, stats)
 }

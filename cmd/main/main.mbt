@@ -9,6 +9,7 @@ pub enum Command {
 struct Options {
   mut file : String?
   mut budget : Int32
+  mut timeout_ms : Int32?
   mut proof : Bool
   mut drup : Bool
   mut quiet : Bool
@@ -63,7 +64,7 @@ fn print_help() -> Unit raise {
     "Usage: quiescent <command> [options]\n" +
     "\n" +
     "Commands:\n" +
-    "  solve [--budget N] [--proof | --drup] [--quiet] [FILE|-]\n" +
+    "  solve [--budget N] [--timeout-ms N] [--proof | --drup] [--quiet] [FILE|-]\n" +
     "      Solve a DIMACS CNF file (default: stdin).\n" +
     "  sudoku [FILE|-]\n" +
     "      Solve a 9x9 sudoku (0 or blank means empty).\n" +
@@ -76,6 +77,8 @@ fn print_help() -> Unit raise {
     "\n" +
     "Options:\n" +
     "  --budget N  Conflict budget (default: 100000)\n" +
+    "  --timeout-ms N  Wall-clock deadline in milliseconds, including input\n" +
+    "                  parsing; returns UNKNOWN (exit 1) when exhausted\n" +
     "  --proof     Print learned clauses as DIMACS comments\n" +
     "  --drup      Stream only DRUP to stdout; complete with exit code 20\n" +
     "  --quiet     Suppress SAT/UNSAT/UNKNOWN status lines\n" +
@@ -110,24 +113,24 @@ fn literal_line(prefix : String, literals : Array[@src.Literal]) -> String {
 fn stats_line(stats : @src.Statistics) -> String {
   "c stats decisions=\{stats.decisions} propagations=\{stats.propagations} " +
   "conflicts=\{stats.conflicts} restarts=\{stats.restarts} learnt=\{stats.learnt_clauses} " +
-  "deleted=\{stats.deleted_clauses}\n"
+  "deleted=\{stats.deleted_clauses} peak_learnt=\{stats.peak_learnt_clauses}\n"
 }
 
 ///|
-fn parse_budget(text : String) -> Int32 raise {
+fn parse_nonnegative(text : String, option : String) -> Int32 raise {
   if text.is_empty() {
-    raise Failure("--budget requires a non-negative integer")
+    raise Failure("\{option} requires a non-negative integer")
   }
   let mut value = 0
   for ch in text {
     let digit = ch.to_int() - '0'.to_int()
     if digit < 0 || digit > 9 {
       raise Failure(
-        "invalid --budget value '\{text}': expected a non-negative integer",
+        "invalid \{option} value '\{text}': expected a non-negative integer",
       )
     }
     if value > (2_147_483_647 - digit) / 10 {
-      raise Failure("--budget value '\{text}' exceeds Int range")
+      raise Failure("\{option} value '\{text}' exceeds Int range")
     }
     value = value * 10 + digit
   }
@@ -332,6 +335,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
   let options : Options = {
     file: None,
     budget: 100_000,
+    timeout_ms: None,
     proof: false,
     drup: false,
     quiet: false,
@@ -353,7 +357,16 @@ fn command_solve(arguments : Array[String]) -> Command raise {
           if index >= arguments.length() {
             raise Failure("--budget requires a value")
           }
-          options.budget = parse_budget(arguments[index])
+          options.budget = parse_nonnegative(arguments[index], "--budget")
+        }
+        "--timeout-ms" => {
+          index += 1
+          if index >= arguments.length() {
+            raise Failure("--timeout-ms requires a value")
+          }
+          options.timeout_ms = Some(
+            parse_nonnegative(arguments[index], "--timeout-ms"),
+          )
         }
         "--proof" => options.proof = true
         "--drup" => options.drup = true
@@ -375,12 +388,18 @@ fn command_solve(arguments : Array[String]) -> Command raise {
   if options.proof && options.drup {
     raise Failure("--proof and --drup are mutually exclusive")
   }
+  // 截止时间在读取输入前建立，因此包含文件读取与 DIMACS 解析时间。
+  let deadline = match options.timeout_ms {
+    Some(ms) => Some(@src.make_deadline(milliseconds=ms))
+    None => None
+  }
   let clauses = @src.parse_dimacs(read_source(options.file))
   if options.drup {
     let (result, stats) = @src.solve_with_drup(
       clauses,
       emit=print_text,
       budget=options.budget,
+      deadline~,
     )
     if flush_output() != 0 {
       raise Failure("cannot flush DRUP to stdout")
@@ -392,11 +411,12 @@ fn command_solve(arguments : Array[String]) -> Command raise {
     return Exit(result_exit_code(result))
   }
   let (result, stats, proof) = if options.proof {
-    @src.solve(clauses, budget=options.budget)
+    @src.solve(clauses, budget=options.budget, deadline~)
   } else {
     let (result, stats) = @src.solve_without_proof(
       clauses,
       budget=options.budget,
+      deadline~,
     )
     (result, stats, [])
   }

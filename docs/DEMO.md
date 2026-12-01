@@ -47,7 +47,7 @@ cat examples/formula.cnf | moon run cmd/main -- solve --budget 100000 --proof -
 观察点：
 
 - 输出应明确区分 `Sat`、`Unsat` 或 `Unknown`；
-- `Statistics` 应包含 `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses`（累计学习数）、`deleted_clauses`（累计删除数）；
+- `Statistics` 应包含 `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses`（累计学习数）、`deleted_clauses`（累计删除数）、`peak_learnt_clauses`（存活学习子句峰值）；
 - `--proof` 输出按顺序显示 `Add(learned_clause)`，最后以 `Final` 结束；
 - 不编造具体统计数字；同一工具链、输入和预算下重复运行应得到一致结果。
 
@@ -58,6 +58,14 @@ moon run cmd/main -- solve --budget 0 --proof examples/bench/php_7_6.cnf
 ```
 
 该实例的第一个非根层冲突会耗尽预算，返回 `Unknown` 并退出 `1`。`budget` 的单位是冲突次数。
+
+墙钟上限的演示（包含输入读取与解析）：
+
+```bash
+moon run cmd/main -- solve --timeout-ms 0 --budget 1000000 examples/bench/php_7_6.cnf
+```
+
+第一个非根层冲突后检查截止时间，返回 `UNKNOWN: 墙钟截止时间 0 ms 已用完` 并退出 `1`。给足时间（例如 `--timeout-ms 60000`）时该实例仍返回 `Unsat` 并退出 `20`。截止时间按冲突数和决策数节流检查，不是硬实时保证；`--drup` 超时时输出不含最终空子句，不能当作证书使用。
 
 ### 独立检查 UNSAT 证书
 
@@ -161,6 +169,7 @@ Target: [native|wasm-gc|...]
 Mode: [debug|release]
 Input: [FILE]
 Budget: [N]
+Timeout: [N ms|none]
 Result: [Sat|Unsat|Unknown]
 Statistics: [实际输出]
 Proof trace: [实际输出或文件路径]

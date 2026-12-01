@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 公共类型 | `src/types.mbt` | `Literal`、`Clause`、`Statistics`、`SolveResult`、`ProofStep`、公开 API |
 | CDCL 内核 | `src/solver.mbt` | 归一化、watched literals、传播、first-UIP、VSIDS 堆、重启、学习库精简、假设求解 |
+| 墙钟上限 | `src/deadline.mbt` | 基于标准库单调时钟的 `Deadline` 与超时诊断 |
 | DIMACS | `src/dimacs.mbt` | 带行列/偏移诊断的 CNF 解析与序列化 |
 | CNF 构建器 | `src/cnf.mbt` | 顺序分配变量、收集子句 |
 | 组合编码 | `src/puzzles.mbt` | 9×9 数独与 N 皇后到 CNF |
@@ -16,9 +17,12 @@
 
 公开入口：
 
-- `solve(clauses, budget~)` → `(SolveResult, Statistics, Array[ProofStep])`
-- `solve_with_assumptions(clauses, assumptions, budget~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
-- `solve_without_proof(clauses, budget~)` → `(SolveResult, Statistics)`
+- `solve(clauses, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep])`
+- `solve_with_assumptions(clauses, assumptions, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
+- `solve_without_proof(clauses, budget~, deadline~)` → `(SolveResult, Statistics)`
+- `solve_with_deadline(clauses, deadline_ms~, budget~)` → `(SolveResult, Statistics)`
+- `solve_with_drup(clauses, emit~, budget~, deadline~)` → `(SolveResult, Statistics)`
+- `make_deadline(milliseconds~)` → `Deadline`
 
 ## 2. 数据表示
 
@@ -114,7 +118,7 @@ better(a, b) = activity[a] > activity[b]
   - 保留刚刚学到的新子句（protect）；
   - 移除其余 `LBD > 4` 且长度 > 2 的学习子句。
 - 在根层按原顺序压缩学习子句，释放被删文字的引用，并用旧到新下标表同步更新 watch 和赋值原因。watch 列表内的顺序保持一致。
-- `Statistics.learnt_clauses` 是累计学习数（含已删除），`deleted_clauses` 是累计删除数，存活学习子句数为二者之差。
+- `Statistics.learnt_clauses` 是累计学习数（含已删除），`deleted_clauses` 是累计删除数，存活学习子句数为二者之差；`peak_learnt_clauses` 记录该存活数的峰值，作为学习库内存占用的代理指标。
 
 ## 8. 假设求解与核心
 
@@ -136,7 +140,7 @@ better(a, b) = activity[a] > activity[b]
 4. **浮点**：活动度使用 `Double`，累计与缩放顺序固定；同一工具链与目标上可复现。跨平台浮点实现差异可能导致活动度出现极小偏差，因此不承诺跨平台逐位一致。
 5. **随机测试**：随机公式与假设使用固定线性同余种子，不使用系统时间。
 
-同一 MoonBit 工具链、相同输入与预算下，模型、统计和学习子句序列应一致。
+同一 MoonBit 工具链、相同输入与预算下，模型、统计和学习子句序列应一致。设置墙钟截止时间后，搜索结果取决于机器速度：截止时间检查按冲突数和决策数节流，超时返回 `Unknown`，因此这类运行不在确定性承诺范围内。
 
 ## 10. 正确性保障
 
@@ -149,7 +153,8 @@ better(a, b) = activity[a] > activity[b]
 ## 11. 边界与不宣称
 
 - 单线程、顺序搜索，不利用多核/GPU。
-- `budget` 是冲突预算，不是墙钟时间限制。
+- `budget` 是冲突预算；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，不是硬实时保证。
+- 未实现增量求解、并行搜索、预处理与 inprocessing；未测公开工业实例集与进程峰值内存。
 - 未实现子句最小化、EMA/glucose 动态重启、inprocessing、增量求解等工业特性。
 - `ProofStep` 保留教学轨迹语义。无假设求解可通过 `solve_with_drup` 流式生成 UNSAT 证书，由独立的 RUP 检查器对照原始 CNF 验证。
 - 不声明工业级性能、可扩展性或与商业求解器的对比结论。

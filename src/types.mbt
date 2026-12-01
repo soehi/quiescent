@@ -24,6 +24,8 @@ pub struct Statistics {
   learnt_clauses : Int32
   /// 被学习库精简删除的子句数量。
   deleted_clauses : Int32
+  /// 求解过程中同时存活的学习子句数量峰值（不含原始子句）。
+  peak_learnt_clauses : Int32
 }
 
 ///|
@@ -56,8 +58,9 @@ pub fn literal(variable : Int32, negated~ : Bool = false) -> Literal {
 pub fn solve(
   clauses : Array[Clause],
   budget~ : Int32 = 100_000,
+  deadline~ : Deadline? = None,
 ) -> (SolveResult, Statistics, Array[ProofStep]) raise {
-  let (result, stats, proof, _) = solve_internal(clauses, [], budget)
+  let (result, stats, proof, _) = solve_internal(clauses, [], budget, deadline~)
   (result, stats, proof)
 }
 
@@ -69,16 +72,38 @@ pub fn solve_with_assumptions(
   clauses : Array[Clause],
   assumptions : Array[Literal],
   budget~ : Int32 = 100_000,
+  deadline~ : Deadline? = None,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
-  solve_internal(clauses, assumptions, budget)
+  solve_internal(clauses, assumptions, budget, deadline~)
 }
 
 ///|
 pub fn solve_without_proof(
   clauses : Array[Clause],
   budget~ : Int32 = 100_000,
+  deadline~ : Deadline? = None,
 ) -> (SolveResult, Statistics) raise {
-  let (result, stats, _) = solve_core(clauses, [], budget, NoProof)
+  let (result, stats, _) = solve_core(clauses, [], budget, NoProof, deadline~)
+  (result, stats)
+}
+
+///|
+/// 以毫秒为单位设置墙钟截止时间的便捷入口。计时从本函数进入时开始，
+/// 不包含调用方读取和解析输入的时间；需要覆盖解析时改用 `make_deadline`
+/// 并传入各求解入口的 `deadline~`。
+pub fn solve_with_deadline(
+  clauses : Array[Clause],
+  deadline_ms~ : Int32,
+  budget~ : Int32 = 100_000,
+) -> (SolveResult, Statistics) raise {
+  let deadline = make_deadline(milliseconds=deadline_ms)
+  let (result, stats, _) = solve_core(
+    clauses,
+    [],
+    budget,
+    NoProof,
+    deadline=Some(deadline),
+  )
   (result, stats)
 }
 

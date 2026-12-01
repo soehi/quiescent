@@ -623,6 +623,7 @@ fn solve_internal(
   input : Array[Clause],
   assumptions : Array[Literal],
   budget : Int32,
+  deadline~ : Deadline? = None,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
   let trace : Array[ProofStep] = []
   let (result, stats, core) = solve_core(
@@ -630,6 +631,7 @@ fn solve_internal(
     assumptions,
     budget,
     Trace(trace),
+    deadline~,
   )
   (result, stats, trace, core)
 }
@@ -640,6 +642,7 @@ fn solve_core(
   assumptions : Array[Literal],
   budget : Int32,
   proof : ProofOutput,
+  deadline~ : Deadline? = None,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   if budget < 0 {
     raise ParseError("budget 必须为非负数")
@@ -662,6 +665,7 @@ fn solve_core(
     restarts: 0,
     learnt_clauses: 0,
     deleted_clauses: 0,
+    peak_learnt_clauses: 0,
   }
   for clause in clauses {
     if clause.literals.is_empty() {
@@ -690,6 +694,9 @@ fn solve_core(
   let mut restart_index : Int32 = 1
   let mut next_restart : Int32 = 100
   let mut next_cleanup : Int32 = 500
+  // 墙钟检查按冲突数和决策数节流，避免每次循环都读取时钟。
+  let mut next_deadline_check : Int32 = 1
+  let mut next_decision_check : Int32 = 4096
 
   let mut clause_index = 0
   for clause in clauses {
@@ -757,6 +764,13 @@ fn solve_core(
         if stats.conflicts > budget {
           return (Unknown("冲突预算 \{budget} 已耗尽"), stats, [])
         }
+        if stats.conflicts >= next_deadline_check {
+          next_deadline_check = stats.conflicts + 256
+          match deadline_reason(deadline) {
+            Some(reason) => return (Unknown(reason), stats, [])
+            None => ()
+          }
+        }
         let (learnt, backtrack_level) = analyze(
           ci, clauses, levels, reasons, trail, seen, activity, order, variable_inc,
           decision_level,
@@ -795,7 +809,16 @@ fn solve_core(
         clauses.push({ literals: learnt, learnt: true, })
         lbds.push(new_lbd)
         proof.learn(learnt)
-        stats = { ..stats, learnt_clauses: stats.learnt_clauses + 1, }
+        let live_learnt = clauses.length() - first_learnt
+        stats = {
+          ..stats,
+          learnt_clauses: stats.learnt_clauses + 1,
+          peak_learnt_clauses: if live_learnt > stats.peak_learnt_clauses {
+            live_learnt
+          } else {
+            stats.peak_learnt_clauses
+          },
+        }
         if learnt.length() > 1 {
           add_watch(watches, negate_lit(learnt[0]), new_index)
           add_watch(watches, negate_lit(learnt[1]), new_index)
@@ -914,6 +937,14 @@ fn solve_core(
           reasons[v] = -1
           trail.push(lit_code(literal(chosen, negated=use_negative)))
           stats = { ..stats, decisions: stats.decisions + 1, }
+          // 没有冲突的决策密集型搜索也需要响应截止时间。
+          if stats.decisions >= next_decision_check {
+            next_decision_check = stats.decisions + 4096
+            match deadline_reason(deadline) {
+              Some(reason) => return (Unknown(reason), stats, [])
+              None => ()
+            }
+          }
           Continue
         }
     }

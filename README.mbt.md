@@ -19,7 +19,8 @@ quiescent 是一个使用 [MoonBit](https://www.moonbitlang.com/) 实现的**确
 
 - **顺序 CDCL 内核**：单线程执行，非并行求解器；实现冲突分析、学习子句、watched literals、VSIDS 活动度启发式、LBD 学习库精简与 Luby 重启。
 - **VSIDS 二叉最大堆**：决策变量从堆顶取出，活动度高者优先；活动度相等时变量编号小者优先，与早期线性扫描的 tie-break 完全一致。
-- **学习库管理**：restart 时按 LBD 精简学习子句，保留单元、二值、低 LBD（<= 4）与仍被引用的子句；`Statistics.deleted_clauses` 记录累计删除数。
+- **学习库管理**：restart 时按 LBD 精简学习子句，保留单元、二值、低 LBD（<= 4）与仍被引用的子句；`Statistics.deleted_clauses` 记录累计删除数，`peak_learnt_clauses` 记录存活学习子句峰值。
+- **墙钟截止时间**：`Deadline` / `--timeout-ms` 提供工业集成所需的硬超时；超时返回 `Unknown`，已完成结论不受影响。
 - **确定性设计**：变量选择由固定比较器决定，容器遍历顺序固定；相同 MoonBit 工具链、输入与预算下，可复现学习子句与统计。
 - **结构化证明轨迹**：`solve` 返回 `Array[ProofStep]`，记录 `Add(learned_clause)` 与 `Final`；也可通过 `solve_without_proof` 关闭记录。
 - **假设求解**：`solve_with_assumptions` 在给定假设下求解，UNSAT 时返回导致冲突的假设子集（非最小核心）。
@@ -129,8 +130,8 @@ fn main {
 | --- | --- |
 | `Sat(Array[Literal])` | 找到满足所有子句的模型；正文字表示变量为真，负文字表示变量为假 |
 | `Unsat` | 公式不可满足 |
-| `Unknown(String)` | 未得到确定结论，例如冲突预算耗尽 |
-| `Statistics` | `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses`（累计学习数）、`deleted_clauses`（累计删除数） |
+| `Unknown(String)` | 未得到确定结论，例如冲突预算或墙钟截止时间耗尽 |
+| `Statistics` | `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses`（累计学习数）、`deleted_clauses`（累计删除数）、`peak_learnt_clauses`（存活学习子句峰值） |
 | `ProofStep::Add(Array[Literal])` | 添加一条学习子句 |
 | `ProofStep::Final` | 搜索结束标记；需结合 `SolveResult` 判断 SAT 或 UNSAT |
 
@@ -175,18 +176,33 @@ fn main {
 
 `core` 中的文字全部来自 `assumptions`；`clauses ∧ core` 仍为 UNSAT。SAT 模型必然满足全部假设。假设阶段不增加 `decisions` 计数，但会占用决策层。
 
+需要墙钟上限时使用 `solve_with_deadline`，或把 `Deadline` 传给任一求解入口的 `deadline~` 参数。计时从创建 `Deadline` 开始，因此 CLI 能覆盖输入读取与解析：
+
+```moonbit
+///|
+fn main {
+  let deadline = @src.make_deadline(milliseconds=50) |> unwrap()
+  let (result, statistics) =
+    @src.solve_without_proof(clauses, budget=100_000, deadline=Some(deadline)) |> unwrap()
+  // 也可直接：@src.solve_with_deadline(clauses, deadline_ms=50)
+  println("\{result}, conflicts=\{statistics.conflicts}")
+}
+```
+
+截止时间是搜索上限，不是硬实时保证：检查按冲突数与决策数节流，已完成根层冲突证明或已找到模型时仍返回确定结果。
+
 ### CLI
 
 CLI 命令如下，具体构建产物名由 MoonBit 的可执行入口决定：
 
 ```bash
-moon run cmd/main -- solve [--budget N] [--proof | --drup] [--quiet] [FILE|-]
+moon run cmd/main -- solve [--budget N] [--timeout-ms N] [--proof | --drup] [--quiet] [FILE|-]
 moon run cmd/main -- sudoku [FILE|-]
 moon run cmd/main -- queens N
 moon run cmd/main -- encode (sudoku FILE|queens N)
 ```
 
-- `solve` 求解 DIMACS CNF。`--budget` 设置冲突预算，`--proof` 输出学习轨迹，`--drup` 输出可检查的 UNSAT 证书，`--quiet` 抑制状态行。省略文件或使用 `-` 时从标准输入读取。SAT、UNSAT、Unknown 与输入或 I/O 错误分别退出 `10`、`20`、`1` 和 `2`。
+- `solve` 求解 DIMACS CNF。`--budget` 设置冲突预算，`--timeout-ms` 设置包含输入解析在内的墙钟上限，`--proof` 输出学习轨迹，`--drup` 输出可检查的 UNSAT 证书，`--quiet` 抑制状态行。省略文件或使用 `-` 时从标准输入读取。SAT、UNSAT、Unknown 与输入或 I/O 错误分别退出 `10`、`20`、`1` 和 `2`。
 - `sudoku`：读取数独谜题并求解。
 - `queens N`：求解 N 皇后问题。
 - `encode`：把数独或 N 皇后编码为 DIMACS CNF，便于检查和复现。
@@ -242,7 +258,7 @@ quiescent solve --proof examples/formula.cnf
 - 冲突分析、LBD 精简、Luby 重启和轨迹记录均采用确定的顺序控制；
 - 每个 watch 列表的传播与压缩均保留自身顺序。学习库压缩遍历各列表时，哈希表的遍历顺序不影响求解。
 
-因此，**相同输入、相同工具链、相同预算**下，模型、统计与学习子句序列应保持一致。浮点活动度计算仍受目标平台浮点实现影响，跨平台逐位一致不作为本版本的承诺。
+因此，**相同输入、相同工具链、相同预算且不设置墙钟截止时间**下，模型、统计与学习子句序列应保持一致。浮点活动度计算仍受目标平台浮点实现影响，跨平台逐位一致不作为本版本的承诺。设置 `Deadline` 后结果取决于机器速度，冲突预算仍是可复现的确定性上限。
 
 ### 统计指标
 
@@ -254,8 +270,9 @@ quiescent solve --proof examples/formula.cnf
 | `restarts` | 重启次数 |
 | `learnt_clauses` | 累计学习子句数量（含随后被精简删除的子句） |
 | `deleted_clauses` | 学习库精简累计删除的子句数量 |
+| `peak_learnt_clauses` | 求解过程中存活学习子句数量的峰值 |
 
-当前存活的学习子句数为 `learnt_clauses - deleted_clauses`（原始子句永不删除）。
+当前存活的学习子句数为 `learnt_clauses - deleted_clauses`（原始子句永不删除）；该值不超过 `peak_learnt_clauses`。
 
 ### 证明轨迹的边界
 
@@ -264,7 +281,7 @@ quiescent solve --proof examples/formula.cnf
 - `Add(literals)`：记录 CDCL 推导并加入数据库的学习子句；
 - `Final`：记录求解结束位置。
 
-当前源码通过 `solve_with_drup(clauses, emit~, budget~)` 单独提供流式证书。`emit` 接收一行带换行符的文本，写入失败时可以抛出错误并中止求解。只有返回 `Unsat` 时才会输出最终空子句，调用方应检查结果再保存或使用证书。`solve --drup` 将证书写入 stdout、将统计和诊断写入 stderr。求解和验收步骤见 [演示文档](docs/DEMO.md)。
+当前源码通过 `solve_with_drup(clauses, emit~, budget~, deadline~)` 单独提供流式证书。`emit` 接收一行带换行符的文本，写入失败时可以抛出错误并中止求解。只有返回 `Unsat` 时才会输出最终空子句，调用方应检查结果再保存或使用证书。`solve --drup` 将证书写入 stdout、将统计和诊断写入 stderr。求解和验收步骤见 [演示文档](docs/DEMO.md)。
 
 ## 性能边界
 
@@ -273,7 +290,7 @@ quiescent 定位为教学和研究工具，**不是商业或工业 SAT 求解器
 - 顺序执行，不利用多核或 GPU；
 - 已实现二叉堆 VSIDS、phase saving 与 LBD 精简；尚未实现子句最小化、EMA/glucose 式动态重启、inprocessing 等工业级优化；
 - 轨迹、模型和子句均使用 MoonBit 数据结构，大规模实例的内存占用需要实测；
-- `budget` 是冲突预算，不是墙钟时间限制，预算耗尽返回 `Unknown`；
+- `budget` 是冲突预算，预算耗尽返回 `Unknown`；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，超时也返回 `Unknown`，但受检查节流影响不保证精确到毫秒；
 - 未针对大规模基准做性能声明；本项目不宣称任何未经测试的速度、吞吐或可扩展性指标。
 
 性能实验应固定 MoonBit 版本、构建目标、release/debug 模式、输入文件和预算，并记录 `Statistics` 与运行环境。
