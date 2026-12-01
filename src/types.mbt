@@ -88,6 +88,105 @@ pub fn solve_without_proof(
 }
 
 ///|
+fn empty_statistics() -> Statistics {
+  {
+    decisions: 0,
+    propagations: 0,
+    conflicts: 0,
+    restarts: 0,
+    learnt_clauses: 0,
+    deleted_clauses: 0,
+    peak_learnt_clauses: 0,
+  }
+}
+
+///|
+fn combine_statistics(left : Statistics, right : Statistics) -> Statistics {
+  {
+    decisions: left.decisions + right.decisions,
+    propagations: left.propagations + right.propagations,
+    conflicts: left.conflicts + right.conflicts,
+    restarts: left.restarts + right.restarts,
+    learnt_clauses: left.learnt_clauses + right.learnt_clauses,
+    deleted_clauses: left.deleted_clauses + right.deleted_clauses,
+    peak_learnt_clauses: if left.peak_learnt_clauses > right.peak_learnt_clauses {
+      left.peak_learnt_clauses
+    } else {
+      right.peak_learnt_clauses
+    },
+  }
+}
+
+///|
+/// 收缩一组已知 UNSAT 的假设：逐项尝试删除，若删除后仍 UNSAT 则永久移除。
+/// `core` 必须使 `clauses` 不可满足，本函数不重新验证这一前提。
+/// 返回收缩后的子集，以及全部检查求解的累计统计；每次内部求解单独使用 `budget`，
+/// `deadline` 由所有内部求解共享。Unknown 视为“不能删除”，因此结果仍保持 UNSAT。
+pub fn minimize_assumptions(
+  clauses : Array[Clause],
+  core : Array[Literal],
+  budget~ : Int32 = 100_000,
+  deadline~ : Deadline? = None,
+) -> (Array[Literal], Statistics) raise {
+  let mut total = empty_statistics()
+  let mut minimal = core
+  if minimal.length() <= 1 {
+    return (minimal, total)
+  }
+  let mut index = 0
+  while index < minimal.length() {
+    let candidate : Array[Literal] = []
+    for i, lit in minimal {
+      if i != index {
+        candidate.push(lit)
+      }
+    }
+    let (result, stats, _) = solve_core(
+      clauses,
+      candidate,
+      budget,
+      NoProof,
+      deadline~,
+    )
+    total = combine_statistics(total, stats)
+    if result is Unsat {
+      minimal = candidate
+    } else {
+      index += 1
+    }
+  }
+  (minimal, total)
+}
+
+///|
+/// 假设求解；UNSAT 时继续收缩核心，直到删除任一假设都会变成可满足。
+/// 返回的统计包含首次求解与所有收缩检查的累计值。
+pub fn solve_with_minimal_core(
+  clauses : Array[Clause],
+  assumptions : Array[Literal],
+  budget~ : Int32 = 100_000,
+  deadline~ : Deadline? = None,
+) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
+  let (result, stats, proof, core) = solve_internal(
+    clauses,
+    assumptions,
+    budget,
+    deadline~,
+  )
+  if result is Unsat {
+    let (minimal, extra) = minimize_assumptions(
+      clauses,
+      core,
+      budget~,
+      deadline~,
+    )
+    (result, combine_statistics(stats, extra), proof, minimal)
+  } else {
+    (result, stats, proof, core)
+  }
+}
+
+///|
 /// 以毫秒为单位设置墙钟截止时间的便捷入口。计时从本函数进入时开始，
 /// 不包含调用方读取和解析输入的时间；需要覆盖解析时改用 `make_deadline`
 /// 并传入各求解入口的 `deadline~`。

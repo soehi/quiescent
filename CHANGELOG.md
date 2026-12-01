@@ -15,6 +15,7 @@
 - CLI 统计后新增 `c memory peak_rss_kb=N` 进程峰值内存；新增 `-V` / `--version`。
 - CLI 新增 `solve --json`：单行输出结果、模型、统计和峰值内存，与 `--proof` / `--drup` 互斥。
 - 新增 `satisfies(clauses, model)`，供下游独立复核 SAT 模型；库在 `js` 目标下通过全部测试。
+- 新增 `solve_with_minimal_core` 与 `minimize_assumptions`：用删除式收缩把假设核心变为极小核心，统计按累计工作量报告。
 
 ## [0.2.0] - 2026-12-01
 

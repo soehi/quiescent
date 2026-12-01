@@ -24,6 +24,8 @@
 - `solve_with_drup(clauses, emit~, budget~, deadline~)` → `(SolveResult, Statistics)`
 - `make_deadline(milliseconds~)` → `Deadline`
 - `satisfies(clauses, model)` → `Bool`，独立复核 SAT 模型
+- `solve_with_minimal_core(clauses, assumptions, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
+- `minimize_assumptions(clauses, core, budget~, deadline~)` → `(Array[Literal], Statistics)`
 
 ## 2. 数据表示
 

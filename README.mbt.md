@@ -177,6 +177,8 @@ fn main {
 
 `core` 中的文字全部来自 `assumptions`；`clauses ∧ core` 仍为 UNSAT。SAT 模型必然满足全部假设。假设阶段不增加 `decisions` 计数，但会占用决策层。
 
+`core` 不保证最小。需要极小核心时用 `solve_with_minimal_core`：它先正常求解，再逐项尝试删除假设，直到删除任一项都会变成可满足。也可以对已有的 UNSAT 核心调用 `minimize_assumptions`。两者返回的统计是首次求解与全部收缩检查的累计值；每次内部检查单独使用 `budget`，`deadline` 由所有内部检查共享。
+
 独立复核 SAT 模型使用 `satisfies(clauses, model)`：它要求模型覆盖子句涉及的每个变量，并对矛盾取值或非正变量编号返回 `false`。下游可用它在信任求解结果前做一次本地校验。
 
 需要墙钟上限时使用 `solve_with_deadline`，或把 `Deadline` 传给任一求解入口的 `deadline~` 参数。计时从创建 `Deadline` 开始，因此 CLI 能覆盖输入读取与解析：
