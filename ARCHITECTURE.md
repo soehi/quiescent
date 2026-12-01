@@ -154,7 +154,7 @@ better(a, b) = activity[a] > activity[b]
 
 - 单线程、顺序搜索，不利用多核/GPU。
 - `budget` 是冲突预算；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，不是硬实时保证。
-- 未实现增量求解、并行搜索、预处理与 inprocessing；未测公开工业实例集与进程峰值内存。
+- 未实现增量求解、并行搜索、预处理与 inprocessing；未测公开工业实例集。CLI 输出进程峰值内存，但只在小型样例上记录。
 - 未实现子句最小化、EMA/glucose 动态重启、inprocessing、增量求解等工业特性。
 - `ProofStep` 保留教学轨迹语义。无假设求解可通过 `solve_with_drup` 流式生成 UNSAT 证书，由独立的 RUP 检查器对照原始 CNF 验证。
 - 不声明工业级性能、可扩展性或与商业求解器的对比结论。

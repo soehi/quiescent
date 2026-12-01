@@ -10,6 +10,7 @@ pub struct Deadline {
 }
 
 ///|
+/// 创建以单调时钟计时的截止时间。负数毫秒数抛出 `ParseError`。
 pub fn make_deadline(milliseconds~ : Int32) -> Deadline raise {
   if milliseconds < 0 {
     raise ParseError("墙钟截止时间必须为非负数")

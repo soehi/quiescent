@@ -12,6 +12,7 @@
 - 新增 `Deadline`、`make_deadline` 与 `solve_with_deadline`，所有求解入口接受 `deadline~`；CLI 新增 `--timeout-ms N`，计时覆盖输入读取与解析，超时返回 `Unknown`（退出 `1`）。
 - `Statistics` 新增 `peak_learnt_clauses`，记录存活学习子句峰值；CLI 统计行新增 `peak_learnt=N`。
 - 新增 `scripts/bench_solver.py` 重复测量脚本与 PHP(8,7) 回归数据。
+- CLI 统计后新增 `c memory peak_rss_kb=N` 进程峰值内存；新增 `-V` / `--version`。
 
 ## [0.2.0] - 2026-12-01
 

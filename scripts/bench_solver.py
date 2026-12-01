@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CLI = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "main" / "main.exe"
 STATS = re.compile(rb"c stats (.+)")
+MEMORY = re.compile(rb"c memory peak_rss_kb=(\d+)")
 CASES = [
     ("random-3sat-100", "examples/bench/random_3sat_100_426_seed12345.cnf", 10),
     ("php-7-6", "examples/bench/php_7_6.cnf", 20),
@@ -63,6 +64,7 @@ def main():
         if not instance.is_file():
             parser.error(f"input not found: {instance}")
         samples = []
+        peak_rss = []
         stable_stats = None
         for index in range(args.runs):
             start = time.perf_counter()
@@ -85,11 +87,16 @@ def main():
                 stable_stats = current_stats
             elif current_stats != stable_stats:
                 raise SystemExit(f"{name}: nondeterministic statistics: {stable_stats!r} != {current_stats!r}")
+            memory = MEMORY.search(proc.stderr + proc.stdout)
+            if memory:
+                peak_rss.append(int(memory.group(1)))
             if index > 0:
                 samples.append(elapsed)
         median_ms = statistics.median(samples) * 1000
+        memory_text = f" peak_rss_kb={max(peak_rss)}" if peak_rss else ""
         print(f"{name}: result={'SAT' if expected_exit == 10 else 'UNSAT'} "
-              f"median_ms={median_ms:.2f} n={len(samples)} exit={expected_exit}")
+              f"median_ms={median_ms:.2f} n={len(samples)} exit={expected_exit}"
+              f"{memory_text}")
         print(f"  stats: {stable_stats.decode('ascii')}")
 
 

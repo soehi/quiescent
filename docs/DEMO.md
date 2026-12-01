@@ -48,6 +48,7 @@ cat examples/formula.cnf | moon run cmd/main -- solve --budget 100000 --proof -
 
 - 输出应明确区分 `Sat`、`Unsat` 或 `Unknown`；
 - `Statistics` 应包含 `decisions`、`propagations`、`conflicts`、`restarts`、`learnt_clauses`（累计学习数）、`deleted_clauses`（累计删除数）、`peak_learnt_clauses`（存活学习子句峰值）；
+- 统计行之后应有 `c memory peak_rss_kb=N`，记录进程峰值常驻内存；
 - `--proof` 输出按顺序显示 `Add(learned_clause)`，最后以 `Final` 结束；
 - 不编造具体统计数字；同一工具链、输入和预算下重复运行应得到一致结果。
 
@@ -170,6 +171,7 @@ Mode: [debug|release]
 Input: [FILE]
 Budget: [N]
 Timeout: [N ms|none]
+Peak RSS: [c memory peak_rss_kb 输出]
 Result: [Sat|Unsat|Unknown]
 Statistics: [实际输出]
 Proof trace: [实际输出或文件路径]

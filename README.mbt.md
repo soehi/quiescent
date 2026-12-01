@@ -200,6 +200,7 @@ moon run cmd/main -- solve [--budget N] [--timeout-ms N] [--proof | --drup] [--q
 moon run cmd/main -- sudoku [FILE|-]
 moon run cmd/main -- queens N
 moon run cmd/main -- encode (sudoku FILE|queens N)
+moon run cmd/main -- --version
 ```
 
 - `solve` 求解 DIMACS CNF。`--budget` 设置冲突预算，`--timeout-ms` 设置包含输入解析在内的墙钟上限，`--proof` 输出学习轨迹，`--drup` 输出可检查的 UNSAT 证书，`--quiet` 抑制状态行。省略文件或使用 `-` 时从标准输入读取。SAT、UNSAT、Unknown 与输入或 I/O 错误分别退出 `10`、`20`、`1` 和 `2`。
@@ -274,6 +275,8 @@ quiescent solve --proof examples/formula.cnf
 
 当前存活的学习子句数为 `learnt_clauses - deleted_clauses`（原始子句永不删除）；该值不超过 `peak_learnt_clauses`。
 
+CLI 在统计行之后额外输出 `c memory peak_rss_kb=N`，记录整个进程的峰值常驻内存；该值来自操作系统，不属于 `Statistics`，也不由库接口提供。`-V` / `--version` 输出当前版本。
+
 ### 证明轨迹的边界
 
 `ProofStep` 是面向教学与调试的**结构化学习子句追踪**：
@@ -289,7 +292,7 @@ quiescent 定位为教学和研究工具，**不是商业或工业 SAT 求解器
 
 - 顺序执行，不利用多核或 GPU；
 - 已实现二叉堆 VSIDS、phase saving 与 LBD 精简；尚未实现子句最小化、EMA/glucose 式动态重启、inprocessing 等工业级优化；
-- 轨迹、模型和子句均使用 MoonBit 数据结构，大规模实例的内存占用需要实测；
+- 轨迹、模型和子句均使用 MoonBit 数据结构；当前仅在小型样例上记录进程峰值内存，大规模实例的内存占用需要实测；
 - `budget` 是冲突预算，预算耗尽返回 `Unknown`；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，超时也返回 `Unknown`，但受检查节流影响不保证精确到毫秒；
 - 未针对大规模基准做性能声明；本项目不宣称任何未经测试的速度、吞吐或可扩展性指标。
 

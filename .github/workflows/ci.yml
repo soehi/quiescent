@@ -66,7 +66,10 @@ jobs:
           cli=./_build/native/release/build/cmd/main/main
           if [[ "$RUNNER_OS" == Windows ]]; then cli+=.exe; fi
           check 0 "$cli" --help
+          check 0 "$cli" --version
           check 20 "$cli" solve examples/formula.cnf
+          "$cli" solve examples/formula.cnf > _build/solve_output.txt
+          grep -q "c memory peak_rss_kb=" _build/solve_output.txt
           check 10 "$cli" solve examples/formula_sat.cnf
           check 10 "$cli" solve - < examples/formula_sat.cnf
           check 10 "$cli" queens 4

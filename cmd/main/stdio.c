@@ -5,6 +5,8 @@
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
+#else
+#include <sys/resource.h>
 #endif
 
 #include "moonbit.h"
@@ -52,4 +54,41 @@ MOONBIT_FFI_EXPORT int32_t quiescent_write_output(const uint8_t *buffer,
 
 MOONBIT_FFI_EXPORT int32_t quiescent_flush_output(void) {
   return fflush(stdout);
+}
+
+// 进程生命周期内的峰值常驻内存（KB）。Windows 通过 kernel32 动态解析
+// K32GetProcessMemoryInfo，避免额外的 psapi 链接依赖；POSIX 使用 getrusage。
+MOONBIT_FFI_EXPORT int64_t quiescent_peak_rss_kb(void) {
+#ifdef _WIN32
+  typedef struct {
+    DWORD cb;
+    SIZE_T PageFaultCount;
+    SIZE_T PeakWorkingSetSize;
+    SIZE_T WorkingSetSize;
+    SIZE_T QuotaPeakPagedPoolUsage;
+    SIZE_T QuotaPagedPoolUsage;
+    SIZE_T QuotaPeakNonPagedPoolUsage;
+    SIZE_T QuotaNonPagedPoolUsage;
+    SIZE_T PagefileUsage;
+    SIZE_T PeakPagefileUsage;
+  } quiescent_pmc;
+  typedef BOOL(WINAPI * quiescent_gpmi_fn)(HANDLE, quiescent_pmc *, DWORD);
+  HMODULE kernel32 = GetModuleHandleA("kernel32.dll");
+  if (kernel32 == NULL) return -1;
+  quiescent_gpmi_fn gpmi = (quiescent_gpmi_fn)(void *)GetProcAddress(
+      kernel32, "K32GetProcessMemoryInfo");
+  if (gpmi == NULL) return -1;
+  quiescent_pmc counters;
+  counters.cb = sizeof(counters);
+  if (!gpmi(GetCurrentProcess(), &counters, sizeof(counters))) return -1;
+  return (int64_t)(counters.PeakWorkingSetSize / 1024);
+#else
+  struct rusage usage;
+  if (getrusage(RUSAGE_SELF, &usage) != 0) return -1;
+#ifdef __APPLE__
+  return (int64_t)(usage.ru_maxrss / 1024);
+#else
+  return (int64_t)usage.ru_maxrss;
+#endif
+#endif
 }

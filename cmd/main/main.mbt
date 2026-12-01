@@ -42,6 +42,10 @@ extern "C" fn write_output(
 extern "C" fn flush_output() -> Int32 = "quiescent_flush_output"
 
 ///|
+/// 进程峰值常驻内存（KB）；不可用时返回负数。
+extern "C" fn peak_rss_kb() -> Int64 = "quiescent_peak_rss_kb"
+
+///|
 extern "C" fn process_exit(code : Int32) -> Unit = "exit"
 
 ///|
@@ -83,6 +87,7 @@ fn print_help() -> Unit raise {
     "  --drup      Stream only DRUP to stdout; complete with exit code 20\n" +
     "  --quiet     Suppress SAT/UNSAT/UNKNOWN status lines\n" +
     "  -h, --help  Show this help\n" +
+    "  -V, --version  Show version\n" +
     "\n" +
     "Exit codes: SAT 10, UNSAT 20, UNKNOWN 1, usage/I/O error 2, success 0.",
   )
@@ -114,6 +119,17 @@ fn stats_line(stats : @src.Statistics) -> String {
   "c stats decisions=\{stats.decisions} propagations=\{stats.propagations} " +
   "conflicts=\{stats.conflicts} restarts=\{stats.restarts} learnt=\{stats.learnt_clauses} " +
   "deleted=\{stats.deleted_clauses} peak_learnt=\{stats.peak_learnt_clauses}\n"
+}
+
+///|
+/// 求解诊断：统计行加上进程峰值内存。内存统计覆盖整个进程生命周期。
+fn diagnostics(stats : @src.Statistics) -> String {
+  let memory = peak_rss_kb()
+  if memory < 0 {
+    stats_line(stats)
+  } else {
+    stats_line(stats) + "c memory peak_rss_kb=\{memory}\n"
+  }
 }
 
 ///|
@@ -278,7 +294,7 @@ fn write_solve_result(
     Unsat => if !quiet { print_text("UNSAT\n") }
     Unknown(reason) => if !quiet { print_text("UNKNOWN: \{reason}\n") }
   }
-  print_text(stats_line(stats))
+  print_text(diagnostics(stats))
   if proof_enabled {
     let out = StringBuilder()
     for step in proof {
@@ -404,7 +420,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
     if flush_output() != 0 {
       raise Failure("cannot flush DRUP to stdout")
     }
-    print_error(stats_line(stats))
+    print_error(diagnostics(stats))
     if result is @src.Unknown(reason) && !options.quiet {
       print_error("UNKNOWN: \{reason}\n")
     }
@@ -441,7 +457,7 @@ fn command_sudoku(arguments : Array[String]) -> Command raise {
     Unsat => print_text("UNSAT\n")
     Unknown(reason) => print_text("UNKNOWN: \{reason}\n")
   }
-  print_text(stats_line(stats))
+  print_text(diagnostics(stats))
   Exit(result_exit_code(result))
 }
 
@@ -461,7 +477,7 @@ fn command_queens(arguments : Array[String]) -> Command raise {
     Unsat => print_text("UNSAT\n")
     Unknown(reason) => print_text("UNKNOWN: \{reason}\n")
   }
-  print_text(stats_line(stats))
+  print_text(diagnostics(stats))
   Exit(result_exit_code(result))
 }
 
@@ -503,6 +519,10 @@ fn execute(arguments : Array[String]) -> Command raise {
   }
   match arguments[0] {
     "-h" | "--help" | "help" => Help
+    "-V" | "--version" | "version" => {
+      print_text("quiescent 0.2.0\n")
+      Exit(0)
+    }
     "solve" => command_solve(arguments[1:].to_owned())
     "sudoku" => command_sudoku(arguments[1:].to_owned())
     "queens" => command_queens(arguments[1:].to_owned())
