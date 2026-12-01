@@ -252,7 +252,7 @@ moon test --target wasm-gc --release
 moon build --target all --release
 ```
 
-CI 在 Ubuntu、macOS 和 Windows 上运行，覆盖类型检查、格式检查、native 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
+CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
 
 格式检查：
 

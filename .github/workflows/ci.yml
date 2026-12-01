@@ -25,7 +25,7 @@ jobs:
       - name: Set up MoonBit
         uses: hustcer/setup-moonbit@618b32d610fecdbe9069cefcc01b7bcdb03ede29 # v1.26
         with:
-          version: v1.0.0-rc1
+          version: latest
 
       - name: Show toolchain versions
         run: moon version --all
