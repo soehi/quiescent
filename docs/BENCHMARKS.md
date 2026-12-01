@@ -1,6 +1,13 @@
 # 实测基准
 
-本文记录 Quiescent 在 Windows 上的版本间实测。耗时包含进程启动、解析、求解及输出。
+本文记录 Quiescent 在 Windows 上的版本间实测。耗时包含进程启动、解析、求解及输出。重复测量脚本为 [`scripts/bench_solver.py`](../scripts/bench_solver.py)，运行方式：
+
+```powershell
+moon build --target native --release
+python -I -B scripts/bench_solver.py --runs 10
+```
+
+脚本生成标准 PHP(8,7) 到忽略的 `_build/`，对每个内置/生成 CNF 重复运行；第一轮作为预热丢弃，校验退出码和统计一致性后报告中位数。数字仍是本机小型回归集结果，不等同公开工业基准。
 
 ## 当前开发版与 0.2.0 对照
 
@@ -12,9 +19,10 @@
 | 数独 `examples/solved.sudoku` | SAT | 36.10 ms | 35.50 ms | 32.21 ms | 0 → 0 |
 | 随机 3-SAT 100v/426c seed=12345 | SAT | 26.61 ms | 23.96 ms | 17.16 ms | 208 → 234 |
 | PHP(7,6) | UNSAT | 107.98 ms | 45.10 ms | 26.46 ms | 2,037 → 834 |
+| PHP(8,7) | UNSAT | — | — | 249.13 ms | — → 10,643 |
 | 10,000 变量单元传播链（stdin） | SAT | 81.82 ms | 67.38 ms | 36.79 ms | 0 → 0 |
 
-传播链用 `p cnf 10000 10000` 作头部，接 `1 0` 和 `-i (i+1) 0`（`i` 从 1 到 9,999），使用 `solve -`。它衡量读取、解析和根层传播路径，搜索决策数为零。PHP(7,6) 的当前 release 证书经独立检查，验证了 834 条添加（含空子句）及 444 条删除。当前记录适合回归比较，未测公开工业基准集和进程峰值内存。Windows native release CLI 可运行，编译器生成的 native release 黑盒测试驱动仍有 `0xC0000005`，native debug 和 `wasm-gc` release 测试通过。
+传播链用 `p cnf 10000 10000` 作头部，接 `1 0` 和 `-i (i+1) 0`（`i` 从 1 到 9,999），使用 `solve -`。它衡量读取、解析和根层传播路径，搜索决策数为零。PHP(8,7) 为 8 洞 9 鸽、56 变量 204 子句，当前 native release 在默认 10 次脚本运行中（首轮预热丢弃、后 9 次取中位数）耗时约 249.13 ms，统计为 13,188 决策、23,832 传播、10,643 冲突。PHP(7,6) 的当前 release 证书经独立检查，验证了 834 条添加（含空子句）及 444 条删除。当前记录适合回归比较，未测公开工业基准集和进程峰值内存。Windows native release CLI 可运行，编译器生成的 native release 黑盒测试驱动仍有 `0xC0000005`，native debug 和 `wasm-gc` release 测试通过。
 
 以下保留 **0.2.0 历史数据**。
 
