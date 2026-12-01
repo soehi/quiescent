@@ -50,7 +50,7 @@ jobs:
           moon build --target native --release
           moon build --target wasm-gc --release
 
-      - name: Run CLI examples
+      - name: Verify release CLI and UNSAT certificate
         shell: bash
         run: |
           check() {
@@ -63,12 +63,20 @@ jobs:
               return 1
             fi
           }
-          check 0 moon run --target native cmd/main -- --help
-          check 20 moon run --target native cmd/main -- solve examples/formula.cnf
-          check 10 moon run --target native cmd/main -- solve examples/formula_sat.cnf
-          check 10 moon run --target native cmd/main -- queens 4
-          check 10 moon run --target native cmd/main -- sudoku examples/solved.sudoku
-          check 0 moon run --target native cmd/main -- encode queens 4
+          cli=./_build/native/release/build/cmd/main/main
+          if [[ "$RUNNER_OS" == Windows ]]; then cli+=.exe; fi
+          check 0 "$cli" --help
+          check 20 "$cli" solve examples/formula.cnf
+          check 10 "$cli" solve examples/formula_sat.cnf
+          check 10 "$cli" solve - < examples/formula_sat.cnf
+          check 10 "$cli" queens 4
+          check 10 "$cli" sudoku examples/solved.sudoku
+          check 0 "$cli" encode queens 4
+          check 2 "$cli" solve --invalid-option
+          check 20 "$cli" solve --drup examples/bench/php_7_6.cnf > _build/php_7_6.drup
+          python scripts/check_drup.py examples/bench/php_7_6.cnf _build/php_7_6.drup
+          printf '0\n' > _build/invalid.drup
+          check 1 python scripts/check_drup.py examples/formula_sat.cnf _build/invalid.drup
 
       - name: Upload wasm artifacts
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3

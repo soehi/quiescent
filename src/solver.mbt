@@ -80,7 +80,6 @@ fn add_watch(
 fn propagate(
   watches : @hashmap.HashMap[Int32, Array[Int32]],
   clauses : Array[Clause],
-  deleted : Array[Bool],
   assign : Array[Int32],
   levels : Array[Int32],
   reasons : Array[Int32],
@@ -91,16 +90,12 @@ fn propagate(
   while qhead.val < trail.length() {
     let code = trail[qhead.val]
     qhead.val += 1
-    let list = watches.get_or_default(code, [])
+    guard watches.get(code) is Some(list) else { continue }
     let mut read = 0
     let mut write = 0
     while read < list.length() {
       let ci = list[read]
       read += 1
-      // 已删除的学习子句不再参与传播；顺带从 watch 表中剔除。
-      if deleted[ci] {
-        continue
-      }
       let clause = clauses[ci]
       if clause.literals.length() < 2 {
         continue
@@ -433,11 +428,7 @@ fn cancel_until(
   while trail.length() > target {
     let code = trail.pop().unwrap()
     let v = code / 2 - 1
-    if assign[v] == 1 {
-      saved[v] = true
-    } else if assign[v] == 0 {
-      saved[v] = false
-    }
+    saved[v] = assign[v] == 0
     assign[v] = -1
     reasons[v] = -1
     levels[v] = 0
@@ -515,31 +506,71 @@ fn clause_lbd(
 }
 
 ///|
-/// 学习库精简：保留单元子句、二值子句、LBD <= 4 的子句，以及当前仍作为
-/// 赋值原因的子句；其余长且高 LBD 的学习子句标记为删除。返回删除数量。
+/// 在重启后的根层精简学习库，保留原顺序并重映射 watch 与赋值原因。
 fn reduce_learnts(
   clauses : Array[Clause],
   lbds : Array[Int32],
-  deleted : Array[Bool],
-  locked : Array[Bool],
+  watches : @hashmap.HashMap[Int32, Array[Int32]],
+  reasons : Array[Int32],
+  first_learnt : Int32,
   protect : Int32,
-) -> Int32 {
-  let mut removed = 0
-  let mut ci = 0
-  while ci < clauses.length() {
+  proof : ProofOutput,
+) -> Int32 raise {
+  let old_count = clauses.length()
+  let remap = Array::make(old_count - first_learnt, -1)
+  for reason in reasons {
+    if reason >= first_learnt {
+      // 暂用非负值记录仍被原因链引用的子句。
+      remap[reason - first_learnt] = reason
+    }
+  }
+  let mut kept = first_learnt
+  for ci in first_learnt..<old_count {
     let clause = clauses[ci]
-    if clause.learnt &&
-      !deleted[ci] &&
-      ci != protect &&
+    if ci != protect &&
       clause.literals.length() > 2 &&
       lbds[ci] > 4 &&
-      !locked[ci] {
-      deleted[ci] = true
-      removed += 1
+      remap[ci - first_learnt] == -1 {
+      proof.delete(clause.literals)
+    } else {
+      remap[ci - first_learnt] = kept
+      if ci != kept {
+        clauses[kept] = clause
+        lbds[kept] = lbds[ci]
+      }
+      kept += 1
     }
-    ci += 1
   }
-  removed
+  if kept == old_count {
+    return 0
+  }
+  for list in watches.values() {
+    let mut write = 0
+    for ci in list {
+      let next = if ci < first_learnt { ci } else { remap[ci - first_learnt] }
+      if next >= 0 {
+        list[write] = next
+        write += 1
+      }
+    }
+    let old_length = list.length()
+    list.truncate(write)
+    if write < old_length / 2 {
+      list.shrink_to_fit()
+    }
+  }
+  for i, reason in reasons {
+    if reason >= first_learnt {
+      reasons[i] = remap[reason - first_learnt]
+    }
+  }
+  clauses.truncate(kept)
+  lbds.truncate(kept)
+  if kept - first_learnt < remap.length() / 2 {
+    clauses.shrink_to_fit()
+    lbds.shrink_to_fit()
+  }
+  old_count - kept
 }
 
 ///|
@@ -592,8 +623,24 @@ fn solve_internal(
   input : Array[Clause],
   assumptions : Array[Literal],
   budget : Int32,
-  record_proof : Bool,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
+  let trace : Array[ProofStep] = []
+  let (result, stats, core) = solve_core(
+    input,
+    assumptions,
+    budget,
+    Trace(trace),
+  )
+  (result, stats, trace, core)
+}
+
+///|
+fn solve_core(
+  input : Array[Clause],
+  assumptions : Array[Literal],
+  budget : Int32,
+  proof : ProofOutput,
+) -> (SolveResult, Statistics, Array[Literal]) raise {
   if budget < 0 {
     raise ParseError("budget 必须为非负数")
   }
@@ -616,19 +663,15 @@ fn solve_internal(
     learnt_clauses: 0,
     deleted_clauses: 0,
   }
-  let proof : Array[ProofStep] = []
   for clause in clauses {
     if clause.literals.is_empty() {
-      if record_proof {
-        proof.push(Final)
-      }
-      return (Unsat, stats, proof, [])
+      proof.unsat()
+      return (Unsat, stats, [])
     }
   }
 
-  // 与 clauses 平行的删除标记与 LBD 缓存；原始子句永不删除。
-  let deleted = Array::make(clauses.length(), false)
-  let lbds = Array::make(clauses.length(), 0)
+  let first_learnt = clauses.length()
+  let lbds = Array::make(first_learnt, 0)
   let lbd_mark = Array::makei(max_var + 1, fn(_) { 0 })
   let mut lbd_stamp : Int32 = 1
   let assign = Array::makei(max_var, fn(_) { -1 })
@@ -639,7 +682,7 @@ fn solve_internal(
   let saved = Array::makei(max_var, fn(_) { false })
   let watches : @hashmap.HashMap[Int32, Array[Int32]] = @hashmap.HashMap([])
   let trail : Array[Int32] = []
-  // 根 unit 先入 trail；根传播前长度固定，回溯不能越过它。
+  // 根 unit 先入 trail；每次完成根层传播，都更新不可回溯的前缀。
   let boundaries : Array[Int32] = [0]
   let qhead = @ref.Ref(0)
   let mut decision_level = 0
@@ -655,10 +698,8 @@ fn solve_internal(
       let value = if lit.negated { 0 } else { 1 }
       let old = assign[lit.variable - 1]
       if old != -1 && old != value {
-        if record_proof {
-          proof.push(Final)
-        }
-        return (Unsat, stats, proof, [])
+        proof.unsat()
+        return (Unsat, stats, [])
       }
       if old == -1 {
         let v = lit.variable - 1
@@ -675,15 +716,13 @@ fn solve_internal(
   }
   // 先完成根层传播，再固定根边界；否则回溯到 0 会删除根层蕴含赋值。
   let root_conflict = propagate(
-    watches, clauses, deleted, assign, levels, reasons, trail, qhead, 0,
+    watches, clauses, assign, levels, reasons, trail, qhead, 0,
   )
   stats = { ..stats, propagations: stats.propagations + 1, }
   if root_conflict is Some(_) {
     stats = { ..stats, conflicts: stats.conflicts + 1, }
-    if record_proof {
-      proof.push(Final)
-    }
-    return (Unsat, stats, proof, [])
+    proof.unsat()
+    return (Unsat, stats, [])
   }
   boundaries[0] = trail.length()
 
@@ -700,20 +739,23 @@ fn solve_internal(
   while running {
     stats = { ..stats, propagations: stats.propagations + 1, }
     let conflict = propagate(
-      watches, clauses, deleted, assign, levels, reasons, trail, qhead, decision_level,
+      watches, clauses, assign, levels, reasons, trail, qhead, decision_level,
     )
+    // 根层学习子句可能推出更多永久赋值。进入下一决策层前更新边界。
+    if decision_level == 0 {
+      boundaries[0] = trail.length()
+    }
     let step : SearchStep = match conflict {
       Some(ci) => {
-        stats = { ..stats, conflicts: stats.conflicts + 1, }
         if decision_level == 0 {
-          if record_proof {
-            proof.push(Final)
-          }
+          stats = { ..stats, conflicts: stats.conflicts + 1, }
+          proof.unsat()
           // 根层冲突说明原公式本身 UNSAT，与假设无关，核心为空集。
-          return (Unsat, stats, proof, [])
+          return (Unsat, stats, [])
         }
+        stats = { ..stats, conflicts: stats.conflicts + 1, }
         if stats.conflicts > budget {
-          return (Unknown("冲突预算 {budget} 已耗尽"), stats, proof, [])
+          return (Unknown("冲突预算 \{budget} 已耗尽"), stats, [])
         }
         let (learnt, backtrack_level) = analyze(
           ci, clauses, levels, reasons, trail, seen, activity, order, variable_inc,
@@ -731,8 +773,9 @@ fn solve_internal(
           }
           variable_inc *= 1.0e-100
         }
+        // 目标层的赋值必须保留，撤销从下一层的起点开始。
         cancel_until(
-          boundaries[backtrack_level],
+          boundaries[backtrack_level + 1],
           trail,
           levels,
           reasons,
@@ -750,11 +793,8 @@ fn solve_internal(
         decision_level = backtrack_level
         let new_index = clauses.length()
         clauses.push({ literals: learnt, learnt: true, })
-        deleted.push(false)
         lbds.push(new_lbd)
-        if record_proof {
-          proof.push(Add(learnt.copy()))
-        }
+        proof.learn(learnt)
         stats = { ..stats, learnt_clauses: stats.learnt_clauses + 1, }
         if learnt.length() > 1 {
           add_watch(watches, negate_lit(learnt[0]), new_index)
@@ -764,9 +804,6 @@ fn solve_internal(
         enqueue_learnt(
           learnt, assign, levels, reasons, trail, decision_level, new_index,
         )
-        if decision_level == 0 {
-          boundaries[0] = trail.length()
-        }
         if stats.conflicts >= next_restart && decision_level > 0 {
           cancel_until(
             boundaries[0],
@@ -789,17 +826,8 @@ fn solve_internal(
           // 学习库精简只在 restart 时触发，每 500 次冲突最多一次。
           // 根层仍被引用为原因的子句（locked）与当前新学子句受保护。
           if stats.conflicts >= next_cleanup {
-            let locked = Array::make(clauses.length(), false)
-            let mut lv = 0
-            while lv < max_var {
-              let reason = reasons[lv]
-              if assign[lv] != -1 && reason >= 0 && reason < clauses.length() {
-                locked[reason] = true
-              }
-              lv += 1
-            }
             let removed = reduce_learnts(
-              clauses, lbds, deleted, locked, new_index,
+              clauses, lbds, watches, reasons, first_learnt, new_index, proof,
             )
             stats = {
               ..stats,
@@ -834,10 +862,10 @@ fn solve_internal(
               seen,
               boundaries[0],
             )
-            if record_proof {
-              proof.push(Final)
+            if proof is Trace(steps) {
+              steps.push(Final)
             }
-            return (Unsat, stats, proof, core)
+            return (Unsat, stats, core)
           }
           // 假设已经为真时建立空决策层，保持“假设下标 = 决策层”的对应关系。
           Continue
@@ -875,7 +903,7 @@ fn solve_internal(
                 raise ParseError("内部错误：模型不满足假设")
               }
             }
-            return (Sat(model), stats, proof, [])
+            return (Sat(model), stats, [])
           }
           boundaries.push(trail.length())
           decision_level += 1
@@ -893,7 +921,7 @@ fn solve_internal(
       Continue => continue
     }
   }
-  (Unknown("内部求解器终止"), stats, proof, [])
+  (Unknown("内部求解器终止"), stats, [])
 }
 
 ///|

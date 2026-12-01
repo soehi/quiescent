@@ -180,13 +180,13 @@ fn main {
 CLI 命令如下，具体构建产物名由 MoonBit 的可执行入口决定：
 
 ```bash
-moon run cmd/main -- solve [--budget N] [--proof] [--quiet] [FILE|-]
+moon run cmd/main -- solve [--budget N] [--proof | --drup] [--quiet] [FILE|-]
 moon run cmd/main -- sudoku [FILE|-]
 moon run cmd/main -- queens N
 moon run cmd/main -- encode (sudoku FILE|queens N)
 ```
 
-- `solve`：求解 DIMACS CNF；`--budget` 设置冲突预算，`--proof` 输出结构化证明轨迹，`--quiet` 抑制非必要输出；省略文件或使用 `-` 时从标准输入读取。
+- `solve` 求解 DIMACS CNF。`--budget` 设置冲突预算，`--proof` 输出学习轨迹，`--drup` 输出可检查的 UNSAT 证书，`--quiet` 抑制状态行。省略文件或使用 `-` 时从标准输入读取。SAT、UNSAT、Unknown 与输入或 I/O 错误分别退出 `10`、`20`、`1` 和 `2`。
 - `sudoku`：读取数独谜题并求解。
 - `queens N`：求解 N 皇后问题。
 - `encode`：把数独或 N 皇后编码为 DIMACS CNF，便于检查和复现。
@@ -240,7 +240,7 @@ quiescent solve --proof examples/formula.cnf
 - VSIDS 二叉最大堆按固定总序取变量：活动度高者优先，相等时变量编号小者优先；
 - 子句和文字顺序固定，不使用随机决策或时间种子；
 - 冲突分析、LBD 精简、Luby 重启和轨迹记录均采用确定的顺序控制；
-- watch 表只做按键查取，不迭代哈希表；没有后台线程、并行搜索或依赖哈希迭代顺序的调度。
+- 每个 watch 列表的传播与压缩均保留自身顺序。学习库压缩遍历各列表时，哈希表的遍历顺序不影响求解。
 
 因此，**相同输入、相同工具链、相同预算**下，模型、统计与学习子句序列应保持一致。浮点活动度计算仍受目标平台浮点实现影响，跨平台逐位一致不作为本版本的承诺。
 
@@ -264,7 +264,7 @@ quiescent solve --proof examples/formula.cnf
 - `Add(literals)`：记录 CDCL 推导并加入数据库的学习子句；
 - `Final`：记录求解结束位置。
 
-它不是独立的 DRUP/DRAT 验证格式，也不自动生成可由外部证明检查器验证的证明文件。轨迹用于观察求解过程、复现实验和理解冲突分析，不应被当作工业级 proof certificate。
+当前源码通过 `solve_with_drup(clauses, emit~, budget~)` 单独提供流式证书。`emit` 接收一行带换行符的文本，写入失败时可以抛出错误并中止求解。只有返回 `Unsat` 时才会输出最终空子句，调用方应检查结果再保存或使用证书。`solve --drup` 将证书写入 stdout、将统计和诊断写入 stderr。求解和验收步骤见 [演示文档](docs/DEMO.md)。
 
 ## 性能边界
 
@@ -292,7 +292,7 @@ moon build --target native --release
 moon build --target wasm-gc --release
 ```
 
-当前共 64 项测试（native / wasm-gc），覆盖：2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
+当前测试覆盖证书输出、写入失败、不同时机的回溯以及：2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
 
 CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
 

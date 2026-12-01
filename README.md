@@ -9,7 +9,8 @@
 - 组合编码：CNF builder、9×9 数独、N 皇后。
 - 假设求解：`solve_with_assumptions` 返回导致 UNSAT 的假设子集。
 - CLI：`solve`、`sudoku`、`queens`、`encode`。
-- 质量：64 项测试，跨平台 CI；穷举 2 变量公式子集、20,000 个确定性随机公式暴力差分、2,000 个随机假设核心差分。
+- 当前源码支持流式 DRUP 证书。`solve --drup` 将证书写到标准输出，可用独立检查器对原始 CNF 验证。
+- 正确性覆盖两变量公式穷举、20,000 组固定种子公式差分、2,000 组假设核心差分，以及 release CLI 与证书验收。
 
 完整说明见 [README.mbt.md](README.mbt.md)，架构见 [ARCHITECTURE.md](ARCHITECTURE.md)，实测输出见 [docs/GALLERY.md](docs/GALLERY.md)，基准见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)，演示步骤见 [docs/DEMO.md](docs/DEMO.md)，样例见 [examples/README.md](examples/README.md)。
 
@@ -19,4 +20,4 @@ moon run cmd/main -- solve examples/formula.cnf
 moon test
 ```
 
-`ProofStep` 是教学用结构化轨迹，不是 DRUP/DRAT 证书。顺序求解器不替代工业 SAT 求解器，不声明未实测性能。
+`--proof` 用于观察学习过程，`--drup` 用于独立验证 UNSAT。证书验收命令见 [演示文档](docs/DEMO.md)。

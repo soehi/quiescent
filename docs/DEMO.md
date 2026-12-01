@@ -54,10 +54,32 @@ cat examples/formula.cnf | moon run cmd/main -- solve --budget 100000 --proof -
 预算耗尽的演示：
 
 ```bash
-moon run cmd/main -- solve --budget 0 --proof examples/formula.cnf
+moon run cmd/main -- solve --budget 0 --proof examples/bench/php_7_6.cnf
 ```
 
-若求解过程发生冲突，结果应为 `Unknown`，原因是冲突预算耗尽；`budget` 限制冲突次数，不是墙钟时间。
+该实例的第一个非根层冲突会耗尽预算，返回 `Unknown` 并退出 `1`。`budget` 的单位是冲突次数。
+
+### 独立检查 UNSAT 证书
+
+在仓库根目录构建并调用发布版。Windows 使用 PowerShell 7.4 或更新版本，使原生命令的 `>` 保留原始输出字节。
+
+```powershell
+moon build --target native --release
+```
+
+```powershell
+& .\_build\native\release\build\cmd\main\main.exe solve --drup examples/bench/php_7_6.cnf > _build/php_7_6.drup
+```
+
+```powershell
+$LASTEXITCODE
+```
+
+```powershell
+python -I scripts/check_drup.py examples/bench/php_7_6.cnf _build/php_7_6.drup
+```
+
+预期求解退出码为 `20`，检查器打印 `VERIFIED` 并退出 `0`。Linux 和 macOS 的可执行文件路径省略 `.exe`。退出 `10`、`1` 或 `2` 时，输出文件可能只包含部分推导，不可当作证书使用。检查器使用 Python 标准库，对每一步做反向单元传播，适用于验收样例。
 
 ## 3. 数独
 

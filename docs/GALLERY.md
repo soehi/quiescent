@@ -1,5 +1,7 @@
 # 可复现成果
 
+以下输出记录自 0.2.0。当前开发版的对照结果见 [BENCHMARKS.md](BENCHMARKS.md)。
+
 以下命令在 `moon 0.1.20261126`、`moonc v1.0.0-rc1+3c0520448`、Windows 11、`--target native`（debug）下实际运行，输出固定。统计字段含义见 [BENCHMARKS.md](BENCHMARKS.md)：`learnt` 是累计学习子句数，`deleted` 是学习库累计删除数。
 
 ## 8 皇后

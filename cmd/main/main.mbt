@@ -10,46 +10,60 @@ struct Options {
   mut file : String?
   mut budget : Int32
   mut proof : Bool
+  mut drup : Bool
   mut quiet : Bool
 }
 
 ///|
-extern "C" fn process_fflush(file : UInt64) -> Int32 = "moonbit_fflush_ffi"
+#borrow(path)
+extern "C" fn open_input(path : Bytes) -> UInt64 = "quiescent_open_input"
+
+///|
+#borrow(buffer)
+extern "C" fn read_input(
+  handle : UInt64,
+  buffer : FixedArray[Byte],
+  length : Int32,
+) -> Int32 = "quiescent_read_input"
+
+///|
+extern "C" fn close_input(handle : UInt64) -> Unit = "quiescent_close_input"
+
+///|
+#borrow(buffer)
+extern "C" fn write_output(
+  buffer : Bytes,
+  length : Int32,
+  diagnostic : Int32,
+) -> Int32 = "quiescent_write_output"
+
+///|
+extern "C" fn flush_output() -> Int32 = "quiescent_flush_output"
 
 ///|
 extern "C" fn process_exit(code : Int32) -> Unit = "exit"
 
 ///|
-extern "C" fn process_putchar(value : Int32) -> Int32 = "putchar"
-
-///|
-extern "C" fn process_getchar() -> Int32 = "getchar"
-
-///|
-
-///|
-
-///|
-fn print_text(text : String) -> Unit {
-  for byte in @utf8.encode(text) {
-    ignore(process_putchar(byte.to_int()))
+fn print_text(text : String) -> Unit raise {
+  let bytes = @utf8.encode(text)
+  if write_output(bytes, bytes.length(), 0) != 0 {
+    raise Failure("cannot write to stdout")
   }
 }
 
 ///|
 fn print_error(text : String) -> Unit {
-  for byte in @utf8.encode(text) {
-    ignore(process_putchar(byte.to_int()))
-  }
+  let bytes = @utf8.encode(text)
+  ignore(write_output(bytes, bytes.length(), 1))
 }
 
 ///|
-fn print_help() -> Unit {
+fn print_help() -> Unit raise {
   print_text(
     "Usage: quiescent <command> [options]\n" +
     "\n" +
     "Commands:\n" +
-    "  solve [--budget N] [--proof] [--quiet] [FILE|-]\n" +
+    "  solve [--budget N] [--proof | --drup] [--quiet] [FILE|-]\n" +
     "      Solve a DIMACS CNF file (default: stdin).\n" +
     "  sudoku [FILE|-]\n" +
     "      Solve a 9x9 sudoku (0 or blank means empty).\n" +
@@ -63,6 +77,7 @@ fn print_help() -> Unit {
     "Options:\n" +
     "  --budget N  Conflict budget (default: 100000)\n" +
     "  --proof     Print learned clauses as DIMACS comments\n" +
+    "  --drup      Stream only DRUP to stdout; complete with exit code 20\n" +
     "  --quiet     Suppress SAT/UNSAT/UNKNOWN status lines\n" +
     "  -h, --help  Show this help\n" +
     "\n" +
@@ -249,7 +264,7 @@ fn write_solve_result(
   proof : Array[@src.ProofStep],
   proof_enabled : Bool,
   quiet : Bool,
-) -> Unit {
+) -> Unit raise {
   match result {
     Sat(model) => {
       if !quiet {
@@ -271,8 +286,6 @@ fn write_solve_result(
     }
     print_text(out.to_string())
   }
-  ignore(process_fflush(0))
-  process_exit(result_exit_code(result))
 }
 
 ///|
@@ -285,29 +298,42 @@ fn result_exit_code(result : @src.SolveResult) -> Int32 {
 }
 
 ///|
-async fn read_source(path : String?) -> String {
-  match path {
-    None | Some("-") => {
-      let input : Array[Byte] = []
-      while true {
-        let value = process_getchar()
-        if value == -1 {
-          break
-        }
-        input.push(value.to_byte())
+fn read_source(path : String?) -> String raise {
+  let handle = match path {
+    None | Some("-") => 0UL
+    Some(file) => {
+      let handle = open_input(@utf8.encode(file + "\u0000"))
+      if handle == 0UL {
+        raise Failure("cannot open input '\{file}'")
       }
-      @utf8.decode_lossy(Bytes::from_array(input))
+      handle
     }
-    Some(file) => @fs.read_text(file)
   }
+  defer close_input(handle)
+  let source : Array[Byte] = []
+  let buffer = FixedArray::make(16_384, b'\x00')
+  while true {
+    let count = read_input(handle, buffer, buffer.length())
+    if count < 0 {
+      raise Failure("cannot read input")
+    }
+    if count == 0 {
+      break
+    }
+    for i in 0..<count {
+      source.push(buffer[i])
+    }
+  }
+  @utf8.decode_lossy(Bytes::from_array(source))
 }
 
 ///|
-async fn command_solve(arguments : Array[String]) -> Command {
+fn command_solve(arguments : Array[String]) -> Command raise {
   let options : Options = {
     file: None,
     budget: 100_000,
     proof: false,
+    drup: false,
     quiet: false,
   }
   let mut positional_only = false
@@ -330,6 +356,7 @@ async fn command_solve(arguments : Array[String]) -> Command {
           options.budget = parse_budget(arguments[index])
         }
         "--proof" => options.proof = true
+        "--drup" => options.drup = true
         "--quiet" => options.quiet = true
         "-h" | "--help" => return Help
         _ => {
@@ -345,14 +372,40 @@ async fn command_solve(arguments : Array[String]) -> Command {
     }
     index += 1
   }
+  if options.proof && options.drup {
+    raise Failure("--proof and --drup are mutually exclusive")
+  }
   let clauses = @src.parse_dimacs(read_source(options.file))
-  let (result, stats, proof) = @src.solve(clauses, budget=options.budget)
+  if options.drup {
+    let (result, stats) = @src.solve_with_drup(
+      clauses,
+      emit=print_text,
+      budget=options.budget,
+    )
+    if flush_output() != 0 {
+      raise Failure("cannot flush DRUP to stdout")
+    }
+    print_error(stats_line(stats))
+    if result is @src.Unknown(reason) && !options.quiet {
+      print_error("UNKNOWN: \{reason}\n")
+    }
+    return Exit(result_exit_code(result))
+  }
+  let (result, stats, proof) = if options.proof {
+    @src.solve(clauses, budget=options.budget)
+  } else {
+    let (result, stats) = @src.solve_without_proof(
+      clauses,
+      budget=options.budget,
+    )
+    (result, stats, [])
+  }
   write_solve_result(result, stats, proof, options.proof, options.quiet)
   Exit(result_exit_code(result))
 }
 
 ///|
-async fn command_sudoku(arguments : Array[String]) -> Command {
+fn command_sudoku(arguments : Array[String]) -> Command raise {
   if arguments == ["-h"] || arguments == ["--help"] {
     return Help
   }
@@ -362,14 +415,13 @@ async fn command_sudoku(arguments : Array[String]) -> Command {
   let path = if arguments.length() == 0 { None } else { Some(arguments[0]) }
   let sudoku = parse_sudoku(read_source(path))
   let (clauses, _) = @src.encode_sudoku(sudoku)
-  let (result, stats, proof) = @src.solve(clauses)
+  let (result, stats) = @src.solve_without_proof(clauses)
   match result {
     Sat(model) => print_text(render_sudoku(model))
     Unsat => print_text("UNSAT\n")
     Unknown(reason) => print_text("UNKNOWN: \{reason}\n")
   }
   print_text(stats_line(stats))
-  ignore(proof)
   Exit(result_exit_code(result))
 }
 
@@ -383,21 +435,18 @@ fn command_queens(arguments : Array[String]) -> Command raise {
   }
   let puzzle = parse_queens_size(arguments[0])
   let (clauses, _) = @src.encode_n_queens(puzzle)
-  let (result, stats, proof) = @src.solve(clauses)
+  let (result, stats) = @src.solve_without_proof(clauses)
   match result {
     Sat(model) => print_text(render_queens(puzzle.size, model))
     Unsat => print_text("UNSAT\n")
     Unknown(reason) => print_text("UNKNOWN: \{reason}\n")
   }
   print_text(stats_line(stats))
-  ignore(proof)
-  ignore(process_fflush(0))
-  process_exit(result_exit_code(result))
   Exit(result_exit_code(result))
 }
 
 ///|
-async fn command_encode(arguments : Array[String]) -> Command {
+fn command_encode(arguments : Array[String]) -> Command raise {
   if arguments == ["-h"] || arguments == ["--help"] {
     return Help
   }
@@ -428,7 +477,7 @@ async fn command_encode(arguments : Array[String]) -> Command {
 }
 
 ///|
-async fn execute(arguments : Array[String]) -> Command {
+fn execute(arguments : Array[String]) -> Command raise {
   if arguments.length() == 0 {
     return Help
   }
@@ -445,24 +494,28 @@ async fn execute(arguments : Array[String]) -> Command {
 ///|
 fn main {
   let arguments = @env.args()
-  let status = execute(arguments[1:].to_owned()) catch {
+  let code = try {
+    match execute(arguments[1:].to_owned()) {
+      Help => {
+        print_help()
+        0
+      }
+      Exit(code) => code
+    }
+  } catch {
     @src.ParseError(message) => {
       print_error("quiescent: error: \{message}\n")
-      Help
+      2
     }
     error => {
       print_error("quiescent: error: \{error}\n")
-      Help
+      2
     }
   }
-  ignore(process_fflush(0))
-  let code = match status {
-    Help => 0
-    Exit(c) => c
-  }
-  process_exit(code)
-  match status {
-    Help => print_help()
-    Exit(_) => ()
+  if flush_output() != 0 && code != 2 {
+    print_error("quiescent: error: cannot flush stdout\n")
+    process_exit(2)
+  } else {
+    process_exit(code)
   }
 }

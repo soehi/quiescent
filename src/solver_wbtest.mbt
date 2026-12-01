@@ -13,7 +13,6 @@ test "debug internal" {
   let watches : @hashmap.HashMap[Int32, Array[Int32]] = @hashmap.HashMap([])
   let trail : Array[Int32] = []
   let qhead = @ref.Ref(0)
-  let deleted = Array::make(clauses.length(), false)
   assign[0] = 1
   trail.push(lit_code(literal(1)))
   add_watch(watches, negate_lit(clauses[1].literals[0]), 1)
@@ -25,7 +24,7 @@ test "debug internal" {
   assert_eq(watches.get_or_default(lit_code(literal(1)), []), [2])
 
   let conflict = propagate(
-    watches, clauses, deleted, assign, levels, reasons, trail, qhead, 0,
+    watches, clauses, assign, levels, reasons, trail, qhead, 0,
   )
   assert_eq(conflict, None)
   assert_eq(assign, [1, 1])
@@ -58,14 +57,11 @@ test "watch migration skips false literals and preserves two watches" {
     lit_code(literal(4, negated=true)),
   ]
   let qhead = @ref.Ref(0)
-  let deleted = Array::make(clauses.length(), false)
 
   add_watch(watches, negate_lit(literal(1)), 0)
   add_watch(watches, negate_lit(literal(2)), 0)
   assert_eq(
-    propagate(
-      watches, clauses, deleted, assign, levels, reasons, trail, qhead, 0,
-    ),
+    propagate(watches, clauses, assign, levels, reasons, trail, qhead, 0),
     None,
   )
   assert_eq(clauses[0].literals[0], literal(3))
@@ -84,7 +80,7 @@ test "root unsat formula uses watched propagation" {
     make_clause([literal(2, negated=true)]),
     make_clause([literal(1), literal(2), literal(3, negated=true)]),
   ]
-  let (result, stats, proof, _) = solve_internal(clauses, [], 100_000, true)
+  let (result, stats, proof, _) = solve_internal(clauses, [], 100_000)
   if result is Sat(_) {
     fail("unexpected SAT: {result}, stats={stats}")
   }
@@ -106,12 +102,12 @@ test "unit learnt is enqueued at level zero and repeated root units are unique" 
     make_clause([literal(1, negated=true), literal(2)]),
     make_clause([literal(2, negated=true)]),
   ]
-  let (result, stats, _, _) = solve_internal(clauses, [], 100_000, false)
+  let (result, stats, _) = solve_core(clauses, [], 100_000, NoProof)
   assert_true(result is Unsat)
   assert_eq(stats.decisions, 0)
   assert_true(stats.learnt_clauses == 0)
 
-  let (result, _, _, _) = solve_internal(
+  let (result, _, _) = solve_core(
     [
       make_clause([literal(1)]),
       make_clause([literal(1)]),
@@ -119,7 +115,7 @@ test "unit learnt is enqueued at level zero and repeated root units are unique" 
     ],
     [],
     100_000,
-    false,
+    NoProof,
   )
   match result {
     Sat(model) => assert_eq(model, [literal(1), literal(2)])
@@ -129,14 +125,14 @@ test "unit learnt is enqueued at level zero and repeated root units are unique" 
 
 ///|
 test "sat model is checked against normalized input and every input clause" {
-  let (result, _, _, _) = solve_internal(
+  let (result, _, _) = solve_core(
     [
       make_clause([literal(1), literal(1), literal(2, negated=true)]),
       make_clause([literal(1, negated=true), literal(1)]),
     ],
     [],
     100_000,
-    false,
+    NoProof,
   )
   match result {
     Sat(model) => assert_eq(model, [literal(1), literal(2)])
@@ -170,7 +166,7 @@ test "puzzle encodings solve four queens eight queens and sudoku" {
   for n in [4, 8] {
     let (clauses, variables) = encode_n_queens(n_queens(n))
     assert_eq(variables, n * n)
-    let (result, _, _, _) = solve_internal(clauses, [], 100_000, false)
+    let (result, _, _) = solve_core(clauses, [], 100_000, NoProof)
     match result {
       Sat(model) => check_queens(n, model)
       Unsat => fail("unexpected queens \{n}: unsat")
@@ -186,7 +182,7 @@ test "puzzle encodings solve four queens eight queens and sudoku" {
   ]
   let (clauses, variables) = encode_sudoku(sudoku(9, givens))
   assert_eq(variables, 729)
-  let (result, _, _, _) = solve_internal(clauses, [], 200_000, false)
+  let (result, _, _) = solve_core(clauses, [], 200_000, NoProof)
   match result {
     Sat(model) => {
       assert_eq(model.length(), 729)
@@ -263,12 +259,39 @@ test "learnt database reduction keeps protected clauses" {
     make_learnt_clause([literal(1), literal(2), literal(6)]),
   ]
   let lbds = [1, 1, 9, 2, 8, 8, 8]
-  let deleted = Array::make(clauses.length(), false)
-  let locked = Array::make(clauses.length(), false)
-  locked[5] = true
-  let removed = reduce_learnts(clauses, lbds, deleted, locked, 6)
+  let reasons = [5, -1, 0]
+  let watched = [2, 3, 4, 5, 6]
+  let watches : @hashmap.HashMap[Int32, Array[Int32]] = @hashmap.HashMap([
+    (3, watched),
+  ])
+  let expected = [
+    clauses[0],
+    clauses[1],
+    clauses[2],
+    clauses[3],
+    clauses[5],
+    clauses[6],
+  ]
+  let deleted : Array[String] = []
+  let removed = reduce_learnts(
+    clauses,
+    lbds,
+    watches,
+    reasons,
+    1,
+    6,
+    Drup(fn(line) { deleted.push(line) }),
+  )
   assert_eq(removed, 1)
-  assert_true(!deleted[0] && !deleted[1] && !deleted[2] && !deleted[3])
-  assert_true(deleted[4])
-  assert_true(!deleted[5] && !deleted[6])
+  assert_eq(clauses, expected)
+  assert_eq(lbds, [1, 1, 9, 2, 8, 8])
+  assert_eq(watched, [2, 3, 4, 5])
+  assert_eq(reasons, [4, -1, 0])
+  assert_eq(deleted, ["d 1 2 4 0\n"])
+
+  // 第二次压缩仍从原始子句之后开始，原因与 watch 继续使用新下标。
+  let removed = reduce_learnts(clauses, lbds, watches, reasons, 1, 3, NoProof)
+  assert_eq(removed, 1)
+  assert_eq(watched, [2, 3, 4])
+  assert_eq(reasons, [4, -1, 0])
 }

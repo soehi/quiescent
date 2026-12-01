@@ -2,6 +2,14 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+- 增加 `solve_with_drup` 与 `solve --drup`。UNSAT 证书包含学习子句、删除事件与最终空子句，可通过独立的 Python 检查器复验。
+- 重启精简学习库时原地压缩子句和 watch，重映射赋值原因，释放已删除子句的引用；普通 CLI 求解跳过轨迹记录。
+- 修复非顺序回溯误撤销目标层、根层蕴含未纳入回溯边界，以及 phase saving 极性错误。
+- 以同步缓冲 I/O 和无分配 DIMACS 分词规避本机 Windows release CLI 崩溃。CLI 错误写入 stderr 并退出 `2`，帮助正常输出并退出 `0`。
+- CI 改为直接验证 native release CLI，并检查非平凡 UNSAT 证书以及拒绝伪造证书。
+
 ## [0.2.0] - 2026-12-01
 
 ### 新增

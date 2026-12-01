@@ -94,7 +94,7 @@ fn DimacsParser::read_char(self : DimacsParser, expected : Char) -> Bool {
 }
 
 ///|
-fn DimacsParser::read_token(self : DimacsParser) -> String raise {
+fn DimacsParser::read_token(self : DimacsParser) -> StringView raise {
   self.skip_whitespace()
   self.token_offset = self.offset
   self.token_line = self.line
@@ -109,7 +109,7 @@ fn DimacsParser::read_token(self : DimacsParser) -> String raise {
   if self.offset == start {
     raise self.at_error("expected a token")
   }
-  self.source[start:self.offset].to_owned()
+  self.source[start:self.offset]
 }
 
 ///|
@@ -124,15 +124,18 @@ fn DimacsParser::skip_line_comment(self : DimacsParser) -> Unit {
 }
 
 ///|
-fn parse_nonnegative_int(text : String, parser : DimacsParser) -> Int32 raise {
+fn parse_nonnegative_int(
+  text : StringView,
+  parser : DimacsParser,
+) -> Int32 raise {
   let mut value = 0
   for ch in text {
     let digit = ch.to_int() - '0'.to_int()
     if digit < 0 || digit > 9 {
-      raise parser.at_token_error("invalid non-negative integer '" + text + "'")
+      raise parser.at_token_error("invalid non-negative integer '\{text}'")
     }
     if value > (2_147_483_647 - digit) / 10 {
-      raise parser.at_token_error("integer '" + text + "' exceeds Int range")
+      raise parser.at_token_error("integer '\{text}' exceeds Int range")
     }
     value = value * 10 + digit
   }
@@ -152,7 +155,7 @@ fn DimacsParser::read_header(self : DimacsParser) -> Unit raise {
   let keyword = self.read_token()
   if keyword != "cnf" {
     raise self.at_token_error(
-      "expected 'cnf' in problem header, found '" + keyword + "'",
+      "expected 'cnf' in problem header, found '\{keyword}'",
     )
   }
   let variables_text = self.read_token()
@@ -184,17 +187,17 @@ fn DimacsParser::read_clause(self : DimacsParser) -> Clause raise {
     while current is Some(ch) {
       let digit = ch.to_int() - '0'.to_int()
       if digit < 0 || digit > 9 {
-        raise self.at_token_error("invalid literal '" + token + "'")
+        raise self.at_token_error("invalid literal '\{token}'")
       }
       if value > (2_147_483_647 - digit) / 10 {
-        raise self.at_token_error("literal '" + token + "' exceeds Int range")
+        raise self.at_token_error("literal '\{token}' exceeds Int range")
       }
       value = value * 10 + digit
       digit_count += 1
       current = chars.next()
     }
     if digit_count == 0 {
-      raise self.at_token_error("invalid literal '" + token + "'")
+      raise self.at_token_error("invalid literal '\{token}'")
     }
     if value == 0 {
       return { literals, learnt: false, }

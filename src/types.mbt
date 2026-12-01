@@ -57,7 +57,7 @@ pub fn solve(
   clauses : Array[Clause],
   budget~ : Int32 = 100_000,
 ) -> (SolveResult, Statistics, Array[ProofStep]) raise {
-  let (result, stats, proof, _) = solve_internal(clauses, [], budget, true)
+  let (result, stats, proof, _) = solve_internal(clauses, [], budget)
   (result, stats, proof)
 }
 
@@ -70,7 +70,7 @@ pub fn solve_with_assumptions(
   assumptions : Array[Literal],
   budget~ : Int32 = 100_000,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
-  solve_internal(clauses, assumptions, budget, true)
+  solve_internal(clauses, assumptions, budget)
 }
 
 ///|
@@ -78,7 +78,7 @@ pub fn solve_without_proof(
   clauses : Array[Clause],
   budget~ : Int32 = 100_000,
 ) -> (SolveResult, Statistics) raise {
-  let (result, stats, _, _) = solve_internal(clauses, [], budget, false)
+  let (result, stats, _) = solve_core(clauses, [], budget, NoProof)
   (result, stats)
 }
 
