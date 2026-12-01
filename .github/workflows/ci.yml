@@ -83,11 +83,11 @@ jobs:
           check 2 "$cli" solve --timeout-ms -1 examples/formula.cnf
           check 20 "$cli" solve --timeout-ms 60000 examples/bench/php_7_6.cnf
           check 10 "$cli" solve --json examples/formula_sat.cnf > _build/sat.json
-          python -c 'import json; d = json.load(open("_build/sat.json")); assert d["result"] == "sat" and d["model"] and "peak_rss_kb" in d'
+          python -c 'import json; d = json.load(open("_build/sat.json", encoding="utf-8")); assert d["result"] == "sat" and d["model"] and "peak_rss_kb" in d'
           check 20 "$cli" solve --json examples/formula.cnf > _build/unsat.json
-          python -c 'import json; d = json.load(open("_build/unsat.json")); assert d["result"] == "unsat" and "stats" in d'
+          python -c 'import json; d = json.load(open("_build/unsat.json", encoding="utf-8")); assert d["result"] == "unsat" and "stats" in d'
           check 1 "$cli" solve --json --budget 0 examples/bench/php_7_6.cnf > _build/unknown.json
-          python -c 'import json; d = json.load(open("_build/unknown.json")); assert d["result"] == "unknown" and d["reason"]'
+          python -c 'import json; d = json.load(open("_build/unknown.json", encoding="utf-8")); assert d["result"] == "unknown" and d["reason"]'
           check 2 "$cli" solve --json --drup examples/formula.cnf
           check 20 "$cli" solve --drup examples/bench/php_7_6.cnf > _build/php_7_6.drup
           python scripts/check_drup.py examples/bench/php_7_6.cnf _build/php_7_6.drup
