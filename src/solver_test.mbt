@@ -226,3 +226,9 @@ test "learnt input clauses are rejected" {
     @src.solve([@src.make_learnt_clause([@src.literal(1)])])
   })
 }
+
+///|
+test "empty formula is satisfiable" {
+  let (result, _, _) = @src.solve([])
+  assert_true(result is @src.Sat(model) && model.length() == 0)
+}

@@ -17,6 +17,36 @@ struct Options {
 extern "C" fn process_arguments() -> FixedArray[String] = "moonbit_rt_get_cli_args"
 
 ///|
+/// 某些 rc1 原生运行时把 argv 的 UTF-8 字节按 UTF-16 解码。
+/// 检测到宽字符或内嵌 NUL 时，把每个码点拆回低/高字节恢复 ASCII 参数。
+fn normalize_argument(argument : String) -> String {
+  let mut corrupted = false
+  for ch in argument {
+    let code = ch.to_int()
+    if code > 255 || code == 0 {
+      corrupted = true
+      break
+    }
+  }
+  if !corrupted {
+    return argument
+  }
+  let out = StringBuilder()
+  for ch in argument {
+    let code = ch.to_int()
+    let low = code & 0xFF
+    let high = (code >> 8) & 0xFF
+    if low != 0 {
+      out.write_char(low.unsafe_to_char())
+    }
+    if high != 0 {
+      out.write_char(high.unsafe_to_char())
+    }
+  }
+  out.to_string()
+}
+
+///|
 #borrow(path, mode)
 extern "C" fn process_open(path : Bytes, mode : Bytes) -> Bytes = "fopen"
 
@@ -42,6 +72,9 @@ extern "C" fn process_close(stream : Bytes) -> Int32 = "fclose"
 ///|
 #borrow(stream)
 extern "C" fn process_error(stream : Bytes) -> Int32 = "ferror"
+
+///|
+extern "C" fn process_exit(code : Int32) -> Unit = "exit"
 
 ///|
 fn print_text(text : String) -> Unit {
@@ -478,24 +511,28 @@ fn execute(arguments : Array[String]) -> Command raise {
 
 ///|
 fn main {
-  let arguments = process_arguments()
+  let raw_arguments = process_arguments()
+  let arguments : Array[String] = []
+  for argument in raw_arguments {
+    arguments.push(normalize_argument(argument))
+  }
   let status = execute(arguments[1:].to_owned()) catch {
     @src.ParseError(message) => {
       print_error("quiescent: error: \{message}\n")
-      @env.exit(2)
+      process_exit(2)
       Help
     }
     error => {
       print_error("quiescent: error: \{error}\n")
-      @env.exit(2)
+      process_exit(2)
       Help
     }
   }
   match status {
     Help => {
       print_help()
-      @env.exit(0)
+      process_exit(0)
     }
-    Exit(code) => @env.exit(code)
+    Exit(code) => process_exit(code)
   }
 }
