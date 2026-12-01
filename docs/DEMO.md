@@ -90,6 +90,14 @@ python -I scripts/check_drup.py examples/bench/php_7_6.cnf _build/php_7_6.drup
 
 预期求解退出码为 `20`，检查器打印 `VERIFIED` 并退出 `0`。Linux 和 macOS 的可执行文件路径省略 `.exe`。退出 `10`、`1` 或 `2` 时，输出文件可能只包含部分推导，不可当作证书使用。检查器使用 Python 标准库，对每一步做反向单元传播，适用于验收样例。
 
+### 机器可读输出
+
+```bash
+moon run cmd/main -- solve --json examples/formula_sat.cnf
+```
+
+stdout 只有一行 JSON，包含 `result`、SAT 时的 `model`、`stats` 和 `peak_rss_kb`；退出码仍为 `10`。UNSAT 与 Unknown 的输出分别省略 `model`、改用 `reason`。`--json` 不能和 `--proof`、`--drup` 同时使用。
+
 ## 3. 数独
 
 ```bash

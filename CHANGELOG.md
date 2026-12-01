@@ -13,6 +13,7 @@
 - `Statistics` 新增 `peak_learnt_clauses`，记录存活学习子句峰值；CLI 统计行新增 `peak_learnt=N`。
 - 新增 `scripts/bench_solver.py` 重复测量脚本与 PHP(8,7) 回归数据。
 - CLI 统计后新增 `c memory peak_rss_kb=N` 进程峰值内存；新增 `-V` / `--version`。
+- CLI 新增 `solve --json`：单行输出结果、模型、统计和峰值内存，与 `--proof` / `--drup` 互斥。
 
 ## [0.2.0] - 2026-12-01
 

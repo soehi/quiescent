@@ -9,6 +9,7 @@ Times include process startup, input parsing, solving, and output.
 """
 
 import argparse
+import os
 import re
 import statistics
 import subprocess
@@ -16,7 +17,16 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CLI = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "main" / "main.exe"
+CLI = (
+    ROOT
+    / "_build"
+    / "native"
+    / "release"
+    / "build"
+    / "cmd"
+    / "main"
+    / ("main.exe" if os.name == "nt" else "main")
+)
 STATS = re.compile(rb"c stats (.+)")
 MEMORY = re.compile(rb"c memory peak_rss_kb=(\d+)")
 CASES = [

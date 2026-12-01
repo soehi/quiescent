@@ -196,14 +196,22 @@ fn main {
 CLI 命令如下，具体构建产物名由 MoonBit 的可执行入口决定：
 
 ```bash
-moon run cmd/main -- solve [--budget N] [--timeout-ms N] [--proof | --drup] [--quiet] [FILE|-]
+moon run cmd/main -- solve [--budget N] [--timeout-ms N] [--proof | --drup | --json] [--quiet] [FILE|-]
 moon run cmd/main -- sudoku [FILE|-]
 moon run cmd/main -- queens N
 moon run cmd/main -- encode (sudoku FILE|queens N)
 moon run cmd/main -- --version
 ```
 
-- `solve` 求解 DIMACS CNF。`--budget` 设置冲突预算，`--timeout-ms` 设置包含输入解析在内的墙钟上限，`--proof` 输出学习轨迹，`--drup` 输出可检查的 UNSAT 证书，`--quiet` 抑制状态行。省略文件或使用 `-` 时从标准输入读取。SAT、UNSAT、Unknown 与输入或 I/O 错误分别退出 `10`、`20`、`1` 和 `2`。
+- `solve` 求解 DIMACS CNF。`--budget` 设置冲突预算，`--timeout-ms` 设置包含输入解析在内的墙钟上限，`--proof` 输出学习轨迹，`--drup` 输出可检查的 UNSAT 证书，`--json` 输出单行机器可读结果，`--quiet` 抑制状态行。省略文件或使用 `-` 时从标准输入读取。SAT、UNSAT、Unknown 与输入或 I/O 错误分别退出 `10`、`20`、`1` 和 `2`。
+
+`--json` 与 `--proof`、`--drup` 互斥，输出形如：
+
+```json
+{"result":"sat","model":[-1,2],"stats":{"decisions":1,"propagations":4,"conflicts":1,"restarts":0,"learnt_clauses":1,"deleted_clauses":0,"peak_learnt_clauses":1},"peak_rss_kb":7388}
+```
+
+UNSAT 时没有 `model`，Unknown 时改为 `"reason"` 字符串；退出码保持不变，便于同时用 JSON 字段和进程状态判断结果。
 - `sudoku`：读取数独谜题并求解。
 - `queens N`：求解 N 皇后问题。
 - `encode`：把数独或 N 皇后编码为 DIMACS CNF，便于检查和复现。

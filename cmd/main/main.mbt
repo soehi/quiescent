@@ -12,6 +12,7 @@ struct Options {
   mut timeout_ms : Int32?
   mut proof : Bool
   mut drup : Bool
+  mut json : Bool
   mut quiet : Bool
 }
 
@@ -68,7 +69,7 @@ fn print_help() -> Unit raise {
     "Usage: quiescent <command> [options]\n" +
     "\n" +
     "Commands:\n" +
-    "  solve [--budget N] [--timeout-ms N] [--proof | --drup] [--quiet] [FILE|-]\n" +
+    "  solve [--budget N] [--timeout-ms N] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
     "      Solve a DIMACS CNF file (default: stdin).\n" +
     "  sudoku [FILE|-]\n" +
     "      Solve a 9x9 sudoku (0 or blank means empty).\n" +
@@ -85,6 +86,7 @@ fn print_help() -> Unit raise {
     "                  parsing; returns UNKNOWN (exit 1) when exhausted\n" +
     "  --proof     Print learned clauses as DIMACS comments\n" +
     "  --drup      Stream only DRUP to stdout; complete with exit code 20\n" +
+    "  --json      Print one JSON object with result, model and statistics\n" +
     "  --quiet     Suppress SAT/UNSAT/UNKNOWN status lines\n" +
     "  -h, --help  Show this help\n" +
     "  -V, --version  Show version\n" +
@@ -130,6 +132,61 @@ fn diagnostics(stats : @src.Statistics) -> String {
   } else {
     stats_line(stats) + "c memory peak_rss_kb=\{memory}\n"
   }
+}
+
+///|
+fn write_json_text(output : StringBuilder, text : String) -> Unit {
+  output.write_char('"')
+  for ch in text {
+    match ch {
+      '"' => output.write_string("\\\"")
+      '\\' => output.write_string("\\\\")
+      '\n' => output.write_string("\\n")
+      '\r' => output.write_string("\\r")
+      '\t' => output.write_string("\\t")
+      _ => output.write_char(ch)
+    }
+  }
+  output.write_char('"')
+}
+
+///|
+/// 单行 JSON 报告：结果、SAT 模型、统计与进程峰值内存。退出码保持 10/20/1。
+fn json_report(result : @src.SolveResult, stats : @src.Statistics) -> String {
+  let out = StringBuilder()
+  out.write_string("{\"result\":")
+  match result {
+    Sat(model) => {
+      out.write_string("\"sat\",\"model\":[")
+      let mut first = true
+      for lit in model {
+        if !first {
+          out.write_char(',')
+        }
+        first = false
+        out.write_string(signed_literal(lit))
+      }
+      out.write_char(']')
+    }
+    Unsat => out.write_string("\"unsat\"")
+    Unknown(reason) => {
+      out.write_string("\"unknown\",\"reason\":")
+      write_json_text(out, reason)
+    }
+  }
+  out.write_string(",\"stats\":{\"decisions\":\{stats.decisions}")
+  out.write_string(",\"propagations\":\{stats.propagations}")
+  out.write_string(",\"conflicts\":\{stats.conflicts}")
+  out.write_string(",\"restarts\":\{stats.restarts}")
+  out.write_string(",\"learnt_clauses\":\{stats.learnt_clauses}")
+  out.write_string(",\"deleted_clauses\":\{stats.deleted_clauses}")
+  out.write_string(",\"peak_learnt_clauses\":\{stats.peak_learnt_clauses}}")
+  let memory = peak_rss_kb()
+  if memory >= 0 {
+    out.write_string(",\"peak_rss_kb\":\{memory}")
+  }
+  out.write_string("}\n")
+  out.to_string()
 }
 
 ///|
@@ -354,6 +411,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
     timeout_ms: None,
     proof: false,
     drup: false,
+    json: false,
     quiet: false,
   }
   let mut positional_only = false
@@ -386,6 +444,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
         }
         "--proof" => options.proof = true
         "--drup" => options.drup = true
+        "--json" => options.json = true
         "--quiet" => options.quiet = true
         "-h" | "--help" => return Help
         _ => {
@@ -403,6 +462,9 @@ fn command_solve(arguments : Array[String]) -> Command raise {
   }
   if options.proof && options.drup {
     raise Failure("--proof and --drup are mutually exclusive")
+  }
+  if options.json && (options.proof || options.drup) {
+    raise Failure("--json cannot be combined with --proof or --drup")
   }
   // 截止时间在读取输入前建立，因此包含文件读取与 DIMACS 解析时间。
   let deadline = match options.timeout_ms {
@@ -436,7 +498,11 @@ fn command_solve(arguments : Array[String]) -> Command raise {
     )
     (result, stats, [])
   }
-  write_solve_result(result, stats, proof, options.proof, options.quiet)
+  if options.json {
+    print_text(json_report(result, stats))
+  } else {
+    write_solve_result(result, stats, proof, options.proof, options.quiet)
+  }
   Exit(result_exit_code(result))
 }
 
