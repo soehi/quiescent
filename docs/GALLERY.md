@@ -1,6 +1,6 @@
 # 可复现成果
 
-以下命令在 `moonc v1.0.0-rc1+3c0520448`、Windows 11、`--target native --release` 下实际运行，输出固定。
+以下命令在 `moonc v1.0.0-rc1+3c0520448`、Windows 11、`--target native`（debug）下实际运行，输出固定。
 
 ## 8 皇后
 
@@ -50,6 +50,6 @@ $ echo $?
 ## 验证矩阵
 
 - `moon check --deny-warn`：0 error / 0 warning。
-- `moon test --target native`：39/39。
-- `moon test --target wasm-gc --release`：39/39。
+- `moon test --target native`：40/40。
+- `moon test --target wasm-gc --release`：40/40。
 - 穷举 2 变量全部非空子句集合；20,000 个固定种子随机公式对暴力枚举。
