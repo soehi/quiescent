@@ -250,9 +250,10 @@ quiescent 定位为教学和研究工具，**不是商业或工业 SAT 求解器
 moon version --all
 moon check --deny-warn
 moon fmt
-moon test --target all
+moon test --target native
 moon test --target wasm-gc --release
-moon build --target all --release
+moon build --target native --release
+moon build --target wasm-gc --release
 ```
 
 CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
