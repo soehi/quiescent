@@ -14,6 +14,7 @@
 - 新增 `scripts/bench_solver.py` 重复测量脚本与 PHP(8,7) 回归数据。
 - CLI 统计后新增 `c memory peak_rss_kb=N` 进程峰值内存；新增 `-V` / `--version`。
 - CLI 新增 `solve --json`：单行输出结果、模型、统计和峰值内存，与 `--proof` / `--drup` 互斥。
+- 新增 `satisfies(clauses, model)`，供下游独立复核 SAT 模型；库在 `js` 目标下通过全部测试。
 
 ## [0.2.0] - 2026-12-01
 

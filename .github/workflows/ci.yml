@@ -45,6 +45,9 @@ jobs:
       - name: Test wasm-gc in release mode
         run: moon test --target wasm-gc --release
 
+      - name: Test js
+        run: moon test --target js
+
       - name: Build native and wasm-gc in release mode
         run: |
           moon build --target native --release

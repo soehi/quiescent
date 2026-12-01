@@ -23,6 +23,7 @@
 - `solve_with_deadline(clauses, deadline_ms~, budget~)` → `(SolveResult, Statistics)`
 - `solve_with_drup(clauses, emit~, budget~, deadline~)` → `(SolveResult, Statistics)`
 - `make_deadline(milliseconds~)` → `Deadline`
+- `satisfies(clauses, model)` → `Bool`，独立复核 SAT 模型
 
 ## 2. 数据表示
 

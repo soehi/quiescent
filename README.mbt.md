@@ -59,7 +59,7 @@ quiescent/
 ### 环境要求
 
 - MoonBit 工具链：`moonc >= v1.0.0-rc1（CI 安装 latest）`；
-- 支持的目标平台：native、`wasm-gc` 等 MoonBit 标准目标；
+- 支持的目标平台：native、`wasm-gc`、`js` 等 MoonBit 标准目标；
 - 可选：Git，用于克隆仓库和运行格式检查。
 
 安装并验证 MoonBit：
@@ -91,6 +91,7 @@ MoonBit 模块无需安装第三方依赖。先检查并构建：
 moon check --deny-warn
 moon test --target native
 moon test --target wasm-gc --release
+moon test --target js
 moon build --target native --release
 moon build --target wasm-gc --release
 ```
@@ -175,6 +176,8 @@ fn main {
 ```
 
 `core` 中的文字全部来自 `assumptions`；`clauses ∧ core` 仍为 UNSAT。SAT 模型必然满足全部假设。假设阶段不增加 `decisions` 计数，但会占用决策层。
+
+独立复核 SAT 模型使用 `satisfies(clauses, model)`：它要求模型覆盖子句涉及的每个变量，并对矛盾取值或非正变量编号返回 `false`。下游可用它在信任求解结果前做一次本地校验。
 
 需要墙钟上限时使用 `solve_with_deadline`，或把 `Deadline` 传给任一求解入口的 `deadline~` 参数。计时从创建 `Deadline` 开始，因此 CLI 能覆盖输入读取与解析：
 
@@ -316,13 +319,14 @@ moon check --deny-warn
 moon fmt
 moon test --target native
 moon test --target wasm-gc --release
+moon test --target js
 moon build --target native --release
 moon build --target wasm-gc --release
 ```
 
 当前测试覆盖证书输出、写入失败、不同时机的回溯以及：2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
 
-CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
+CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 与 `js` 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
 
 格式检查：
 
