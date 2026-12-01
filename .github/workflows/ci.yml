@@ -53,12 +53,22 @@ jobs:
       - name: Run CLI examples
         shell: bash
         run: |
-          moon run --target native cmd/main -- --help
-          moon run --target native cmd/main -- solve examples/formula.cnf || test $? -eq 20
-          moon run --target native cmd/main -- solve examples/formula_sat.cnf || test $? -eq 10
-          moon run --target native cmd/main -- queens 4
-          moon run --target native cmd/main -- sudoku examples/solved.sudoku
-          moon run --target native cmd/main -- encode queens 4
+          check() {
+            local expected="$1"
+            shift
+            local actual=0
+            "$@" || actual=$?
+            if [[ "$actual" -ne "$expected" ]]; then
+              echo "expected exit $expected, got $actual: $*" >&2
+              return 1
+            fi
+          }
+          check 0 moon run --target native cmd/main -- --help
+          check 20 moon run --target native cmd/main -- solve examples/formula.cnf
+          check 10 moon run --target native cmd/main -- solve examples/formula_sat.cnf
+          check 10 moon run --target native cmd/main -- queens 4
+          check 10 moon run --target native cmd/main -- sudoku examples/solved.sudoku
+          check 0 moon run --target native cmd/main -- encode queens 4
 
       - name: Upload wasm artifacts
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
