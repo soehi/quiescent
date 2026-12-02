@@ -7,7 +7,7 @@
 #   bash scripts/quickstart.sh
 #
 # 环境变量：
-#   QUIESCENT_VERSION       要安装的 quiescent 版本（默认 0.5.0）
+#   QUIESCENT_VERSION       要安装的 quiescent 版本（默认 0.9.0-rc1；发布前可传 0.5.0）
 #   QUIESCENT_CONSUMER_DIR  固定 BASE 目录；每次运行只在其中新增一个唯一的
 #                           project-<时间戳>-<pid>-<随机数>，保留历史项目
 #   QUIESCENT_MOON_HOME     非空时导出为 MOON_HOME（MoonBit registry/cache 根）
@@ -22,7 +22,7 @@ trap 'status=$?; echo "quickstart failed (exit $status) at: $BASH_COMMAND" >&2' 
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_DRUP="$SCRIPT_DIR/check_drup.py"
-VERSION="${QUIESCENT_VERSION:-0.5.0}"
+VERSION="${QUIESCENT_VERSION:-0.9.0-rc1}"
 PYTHON="${PYTHON:-python}"
 
 if [[ ! -f "$CHECK_DRUP" ]]; then

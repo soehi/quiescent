@@ -4,6 +4,27 @@
 
 ## [Unreleased]
 
+## [0.9.0-rc1] - 2026-12-02
+
+v0.9.0 的预发布候选（release candidate）。功能面与 0.5.0 相同，不新增或修改公开 API，求解行为与统计不变；本条目汇总自 0.5.0 起已合入的能力，并如实列出尚存的阻塞项。
+
+### 汇总能力
+
+- 确定性 EMA 活动度：`solve` / `solve_without_proof` / `solve_with_drup` 的可选 `ema_alpha?` 与 `Solver::set_ema_alpha`，默认 `0.0` 走原 VSIDS 路径；CLI `--ema` / `--ema-alpha`。不设为默认，也不声明普遍收益。
+- 统一 UNSAT 证书矩阵：`scripts/cert_matrix.json` 覆盖 9 个用例（4 正向 + 5 负向），internal 检查器 9/9、`drat-trim` 4/4 正向用例；负向覆盖有界预处理拒绝、预算/墙钟耗尽、SAT 无证书与伪造/截断证书拒绝。
+- 性能门禁：`scripts/bench_gate.py` 按实例比较结论与冲突数，默认容差 5%，基线 `docs/bench-baseline.json` 固定 102 条记录（本地 50 + 公开 52），CI 对稳定顺序前 10 个本地实例运行门禁。
+- 119 个 SAT Competition 2005–2024 实例清单（`scripts/sat_competition_manifest.json`，52 个 2005–2011 工业/应用赛道 + 67 个 2018–2024 主赛道，逐实例 SHA-256），`scripts/bench_public.py` 分层报告 PAR-2。
+- API 与文档覆盖：`docs/api-baseline.txt` 155 行、55 个公开符号，`docs/API.md` 逐符号覆盖，`docs/api-coverage.md` 保持 55/55；`scripts/check_docs_coverage.py` 检查缺节。
+- CI：`ci.yml`、`certificates.yml`、`bench.yml`、`api.yml`、`fuzz.yml`、tag 触发的 `release.yml`；`scripts/quickstart.sh` 提供端到端安装演练并断言 `elapsed_s < 600`。
+- 正确性：141 项测试，native、wasm-gc release、js 三目标通过；确定性检查覆盖重复运行与三目标输出，fuzz 使用固定种子。
+
+### 已知限制
+
+- OPS-05：`moonc v1.0.0-rc1+3c0520448` 的 core `Array[String][:].join` 在 native release 下遇到单元素数组会崩溃，`moon test --release --target native` 的测试驱动以 `0xC0000005` 退出。属编译器/标准库外部阻塞，release CLI 与可执行程序不受影响。
+- PERF-05 / PERF-06 / PERF-07 未纳入本候选，性能结论仍以已记录的实例、机器与工具链口径为准。
+- 1.0.0 不随本候选发布；等待 MoonBit 1.0 正式版与 OPS-05 修复。此前 1.0.0-rc1 被 mooncakes 的 `major > 0` 平台闸门以 403 拒绝，因此候选版本号取 `0.9.0-rc1`。
+- `0.9.0-rc1` 尚未发布到 mooncakes：两个 quickstart 脚本的默认版本已指向它，发布前本地验证需显式传 `QUIESCENT_VERSION=0.5.0`。
+
 ## [0.5.0] - 2026-12-02
 
 ### 新增与改进

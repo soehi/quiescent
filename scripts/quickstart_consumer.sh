@@ -3,7 +3,8 @@
 # one SAT and one UNSAT check. Intended to finish in under ten minutes.
 #
 # Environment:
-#   QUIESCENT_VERSION       quiescent version to install (default: 0.5.0)
+#   QUIESCENT_VERSION       quiescent version to install (default: 0.9.0-rc1;
+#                           use 0.5.0 before the prerelease is published)
 #   QUIESCENT_CONSUMER_DIR  fixed base directory; each run creates a fresh
 #                           project-<timestamp>-<pid> under it and keeps the
 #                           base plus all previous projects
@@ -15,7 +16,7 @@ set -euo pipefail
 
 trap 'status=$?; echo "quickstart failed (exit $status) at: $BASH_COMMAND" >&2; exit $status' ERR
 
-VERSION="${QUIESCENT_VERSION:-0.5.0}"
+VERSION="${QUIESCENT_VERSION:-0.9.0-rc1}"
 if [[ -n "${QUIESCENT_MOON_HOME:-}" ]]; then
   export MOON_HOME="$QUIESCENT_MOON_HOME"
 fi
