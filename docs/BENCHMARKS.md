@@ -353,6 +353,8 @@ python -I -B scripts/bench_public.py --manifest examples/bench/industrial/manife
   --timeout 5 --timeout 60 --json _build/industrial-limit2.json
 ```
 
+PAR-2 聚合口径：单实例某 timeout 档的 `repetitions` 次运行全部判定时，取各次墙钟中位数；任一重复未判定（UNKNOWN、超时或错误）时取 `2 × timeout`。`summary` 汇总各实例 PAR-2，顶层取最大 timeout 档，各档明细在 `summary.by_timeout`；`runs`/`deterministic` 的分子分母是“已判定实例数 × repetitions”。
+
 增量求解的独立对照见 [INCREMENTAL-BENCHMARK.md](INCREMENTAL-BENCHMARK.md)。
 
 ## 9. 限制

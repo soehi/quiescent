@@ -779,7 +779,7 @@ def build_meta(
     repetitions: int,
     source: str,
 ) -> dict:
-    command = shlex.join([sys.executable, *sys.argv])
+    command = shlex.join([sys.executable, "-I", "-B", *sys.argv])
     config = {
         "manifest": str(args.manifest) if args.manifest else None,
         "instances": [str(value) for value in (args.instance or [])],

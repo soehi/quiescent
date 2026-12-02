@@ -93,7 +93,9 @@
 | `instances[]` | 每个实例的 `name`、`path`、`track`、`year`、`sha256`、`size`、`expected` 与 `results[]` |
 | `summary` | 各 timeout 档的 SAT/UNSAT/UNKNOWN/timeout/error 计数、总冲突、PAR-2，以及 `by_track` 分赛道计数 |
 
-每个 `results[]` 条目对应一个 timeout 档，包含 `timeout_s`、`exit_code`、`status`、`wall_ms`、`wall_ms_median`、`conflicts`、`propagations`、`decisions`、`peak_rss_kb`、完整 `stats`、`par2_ms`、`deterministic` 与逐次 `samples`。`summary` 顶层计数、PAR-2 与总冲突取最大 timeout 档；各档明细保留在 `summary.by_timeout`。UNKNOWN 与 timeout 不会被剔除，`status` 分别记为 `unknown` 与 `timeout`。
+每个 `results[]` 条目对应一个 timeout 档，包含 `timeout_s`、`exit_code`、`status`、`wall_ms`、`wall_ms_median`、`conflicts`、`propagations`、`decisions`、`peak_rss_kb`、完整 `stats`、`par2_ms`、`deterministic` 与逐次 `samples`。UNKNOWN 与 timeout 不会被剔除，`status` 分别记为 `unknown` 与 `timeout`。
+
+PAR-2 聚合口径：单实例在某个 timeout 档内，若该档 `repetitions` 次运行全部判定（SAT/UNSAT），取各次墙钟的中位数；任一重复未判定（UNKNOWN、超时或错误）时，取 `2 × timeout`。`summary` 汇总各实例的 PAR-2；顶层 `summary` 的计数、PAR-2 与总冲突取最大 timeout 档，各档明细保留在 `summary.by_timeout`。`runs` 与 `deterministic` 的分子分母均为“已判定实例数 × repetitions”（只统计 SAT/UNSAT 实例的运行，`deterministic` 分子再要求该实例统计一致）。
 
 manifest 缺少赛道字段时，`track` 依次回退到 `kind`、`family`，再回退 `"unknown"`；缺少年份时 `year` 记为 `"unknown"`。本地 `examples/bench/industrial/manifest.json` 因此得到 `track=coloring|php|random3sat|tseitin`、`year=unknown`，不会因缺少字段丢实例。
 
@@ -123,7 +125,7 @@ python -I -B scripts/bench_public.py --manifest $env:LOCALAPPDATA/quiescent-satl
 
 ## 2 实例冒烟记录
 
-下列冒烟只覆盖 2 个本地工业实例，不代表 52 实例全集，也未重跑上方历史表。冒烟日期 2026-12-02T14:25:52+08:00；机器与工具链：Windows 11 AMD64（Intel64 Family 6 Model 183 Stepping 1）；`moon 0.1.20261126 (ccd306a 2026-11-26)`、`moonc v1.0.0-rc1+3c0520448`；Python 3.13.15；native release CLI。命令为：
+下列冒烟只覆盖 2 个本地工业实例，不代表 52 实例全集，也未重跑上方历史表。冒烟日期 2026-12-02T14:40:16+08:00；机器与工具链：Windows 11 AMD64（Intel64 Family 6 Model 183 Stepping 1）；`moon 0.1.20261126 (ccd306a 2026-11-26)`、`moonc v1.0.0-rc1+3c0520448`；Python 3.13.15；native release CLI。命令为：
 
 ```powershell
 python -I -B scripts/bench_public.py --manifest examples/bench/industrial/manifest.json `
@@ -135,10 +137,10 @@ python -I -B scripts/bench_public.py --manifest examples/bench/industrial/manife
 
 | 实例 | track | year | SHA-256 | 字节 | 结果 | 退出码 | 冲突 | 传播 | 决策 | 墙钟中位 ms | 峰值 RSS KB | PAR-2 ms | 统计一致 |
 | --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| coloring_sat_n60_k3_s1 | coloring | unknown | `c22d554be1fe1e45ae490f0c2f9c08be2170e74fd941a46834efacec406c67e5` | 21732 | SAT | 10 | 0 | 4 | 2 | 16.46 | 7636 | 16.46 | 是 |
-| coloring_sat_n60_k3_s2 | coloring | unknown | `b883c84b3ff2c08513d61a9df349804764ae0c6b2749e01d2ce033fa60baa0de` | 22152 | SAT | 10 | 2 | 9 | 5 | 23.27 | 7524 | 23.27 | 是 |
+| coloring_sat_n60_k3_s1 | coloring | unknown | `c22d554be1fe1e45ae490f0c2f9c08be2170e74fd941a46834efacec406c67e5` | 21732 | SAT | 10 | 0 | 4 | 2 | 13.82 | 7652 | 13.82 | 是 |
+| coloring_sat_n60_k3_s2 | coloring | unknown | `b883c84b3ff2c08513d61a9df349804764ae0c6b2749e01d2ce033fa60baa0de` | 22152 | SAT | 10 | 2 | 9 | 5 | 14.94 | 7512 | 14.94 | 是 |
 
-汇总：SAT=2，UNSAT=0，UNKNOWN=0，timeout=0，error=0，总冲突=2，PAR-2 总和 0.04 秒。Markdown 按 `track=coloring` 分组，两行结果均保留。JSON 与 Markdown 证据位于 `_build/graph-evidence/PERF-02/industrial-limit2.json` 与同目录 `.md`。
+汇总：SAT=2，UNSAT=0，UNKNOWN=0，timeout=0，error=0，总冲突=2，PAR-2 总和 0.03 秒。Markdown 按 `track=coloring` 分组，两行结果均保留。JSON 与 Markdown 证据位于 `_build/graph-evidence/PERF-02/industrial-limit2.json` 与同目录 `.md`。
 
 `--self-test` 另行验证仓库内 2 个公式，退出码 0，关键输出：
 
