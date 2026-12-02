@@ -45,6 +45,9 @@ jobs:
       - name: Test native
         run: moon test --target native
 
+      - name: Test wasm-gc release
+        run: moon test --target wasm-gc --release
+
       - name: Build native release CLI
         run: moon build --target native --release
 
@@ -78,8 +81,11 @@ jobs:
           # cmd/main is native-only, so moon build emits wasm-gc .core files for the
           # library package instead of a linked module. Link the checked build into a
           # standalone wasm-gc library and export its public entry points.
-          mapfile -t core_files < <(find _build/wasm-gc/release/build/.mooncakes/moonbitlang/core -name '*.core' | sort)
+          mapfile -t core_files < <(find _build/wasm-gc -path '*/moonbitlang/core/*' -name '*.core' | sort)
           if [[ ${#core_files[@]} -eq 0 ]]; then
+            echo "::group::wasm-gc core candidates"
+            find _build/wasm-gc -name '*.core' | sort | head -40
+            echo "::endgroup::"
             echo "::error::wasm-gc runtime core files not found"
             exit 1
           fi
