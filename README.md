@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/soehi/quiescent/actions/workflows/ci.yml/badge.svg)](https://github.com/soehi/quiescent/actions/workflows/ci.yml) [![Mooncakes](https://img.shields.io/badge/mooncakes-soehi%2Fquiescent-2563eb)](https://mooncakes.io/docs/soehi/quiescent)
 
-**MoonBit 实现的确定性 CDCL SAT 求解器**，`moonc >= v1.0.0-rc1（CI 安装 latest）`，Apache-2.0，当前版本 `0.4.0`。
+**MoonBit 实现的确定性 CDCL SAT 求解器**，`moonc >= v1.0.0-rc1（CI 安装 latest）`，Apache-2.0，当前版本 `0.5.0`。
 
 - 核心：watched-literal 传播、first-UIP 冲突分析、递归子句最小化、VSIDS 二叉最大堆、LBD 学习库精简、Luby + LBD 窗口重启、结构化学习子句轨迹。
 - 输入输出：DIMACS CNF 解析与序列化，带行列/字节偏移诊断。
@@ -18,10 +18,10 @@
 
 ## 安装
 
-从 mooncakes 安装 0.4.0：
+从 mooncakes 安装 0.5.0：
 
 ```bash
-moon add soehi/quiescent@0.4.0
+moon add soehi/quiescent@0.5.0
 ```
 
 在消费包的 `moon.pkg` 中加入 `import { "soehi/quiescent/src" }`，然后最小用法如下：
@@ -74,7 +74,7 @@ quiescent 是教学与研究工具，**不是商业或工业 SAT 求解器，也
 - **1.x 兼容承诺**：不删除公开符号，不修改公开签名，不改变既有语义。结论、模型可复核性、统计语义与错误分类属于公开契约。
 - **弃用**：公开符号标记弃用后至少保留一个 minor 周期，并在文档与 [CHANGELOG.md](CHANGELOG.md) 中给出替代入口；只有新的 major 版本才允许移除。
 - **版本号**：新增 API 为 minor，向后兼容的修复、文档与性能改进为 patch；破坏性变更只能出现在新的 major（0.x 阶段为新的 minor）。
-- **0.x 阶段**：允许破坏性变更，但每次破坏性变更必须写入 [CHANGELOG.md](CHANGELOG.md) 对应版本条目，并同步更新 API 基线。当前版本 `0.4.0`。
+- **0.x 阶段**：允许破坏性变更，但每次破坏性变更必须写入 [CHANGELOG.md](CHANGELOG.md) 对应版本条目，并同步更新 API 基线。当前版本 `0.5.0`。
 - **CI 门禁**：CI 执行 `moon info && python -I -B scripts/check_api.py --check`；当前公开面与基线出现新增、删除或签名变化时构建失败。
 
 本地校验与维护命令：

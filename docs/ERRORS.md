@@ -1,6 +1,6 @@
 # 错误与失败分类契约
 
-本文固定 quiescent `0.4.0` 的错误分类：库层 `ParseError`、`Failure`、`Unknown(reason)` 与 CLI 退出码 `0/1/2/10/20` 的对应关系，各类触发点下调用方应执行的动作，以及 SAT 模型复核和 UNSAT 证书验收为什么不属于“求解错误”。逐符号签名见 [API 参考](API.md)，集成侧流程见 [集成指南](INTEGRATION.md)。
+本文固定 quiescent `0.5.0` 的错误分类：库层 `ParseError`、`Failure`、`Unknown(reason)` 与 CLI 退出码 `0/1/2/10/20` 的对应关系，各类触发点下调用方应执行的动作，以及 SAT 模型复核和 UNSAT 证书验收为什么不属于“求解错误”。逐符号签名见 [API 参考](API.md)，集成侧流程见 [集成指南](INTEGRATION.md)。
 
 本文只描述现有行为，不新增公开 API。
 

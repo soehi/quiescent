@@ -7,7 +7,7 @@ python -I -B scripts/api_test_coverage.py --baseline docs/api-baseline.txt --tes
 ```
 
 - Baseline: `docs/api-baseline.txt`
-- Test sources: 21 files under `--tests`
+- Test sources: 23 files under `--tests`
   - `src/api_coverage_test.mbt`
   - `src/cnf_test.mbt`
   - `src/core_test.mbt`
@@ -16,6 +16,8 @@ python -I -B scripts/api_test_coverage.py --baseline docs/api-baseline.txt --tes
   - `src/dimacs_test.mbt`
   - `src/drup_test.mbt`
   - `src/edge_test.mbt`
+  - `src/ema_test.mbt`
+  - `src/error_test.mbt`
   - `src/incremental_sequence_test.mbt`
   - `src/incremental_test.mbt`
   - `src/industrial_test.mbt`
@@ -29,7 +31,7 @@ python -I -B scripts/api_test_coverage.py --baseline docs/api-baseline.txt --tes
   - `src/solver_test.mbt`
   - `src/solver_wbtest.mbt`
   - `src/state_reuse_test.mbt`
-- Symbols: **54** total, **54** referenced, **0** missing
+- Symbols: **55** total, **55** referenced, **0** missing
 
 A function or method is referenced when its name appears as a complete identifier in test code. A struct, enum, or suberror is referenced when its type name appears as a complete identifier; struct fields and enum variants are covered by the type and are not listed separately. Comments and string literals are ignored.
 
@@ -40,11 +42,11 @@ Two consequences of these literal rules are worth calling out. First, methods ar
 | Category | Total | Referenced | Missing |
 | --- | ---: | ---: | ---: |
 | Functions | 20 | 20 | 0 |
-| Methods | 22 | 22 | 0 |
+| Methods | 23 | 23 | 0 |
 | Structs | 9 | 9 | 0 |
 | Enums | 2 | 2 | 0 |
 | Suberrors | 1 | 1 | 0 |
-| **Total** | **54** | **54** | **0** |
+| **Total** | **55** | **55** | **0** |
 
 ## Functions
 
@@ -53,17 +55,17 @@ Two consequences of these literal rules are worth calling out. First, methods ar
 | `encode_n_queens` | function | `src/api_coverage_test.mbt:33`, `src/puzzles_test.mbt:40`, `src/puzzles_test.mbt:47` (+1 more) | covered |
 | `encode_sudoku` | function | `src/api_coverage_test.mbt:112`, `src/puzzles_test.mbt:5`, `src/puzzles_test.mbt:22` (+3 more) | covered |
 | `format_dimacs` | function | `src/dimacs_test.mbt:22` | covered |
-| `literal` | function | `src/api_coverage_test.mbt:5`, `src/api_coverage_test.mbt:6`, `src/api_coverage_test.mbt:7` (+253 more) | covered |
-| `make_clause` | function | `src/api_coverage_test.mbt:41`, `src/api_coverage_test.mbt:42`, `src/api_coverage_test.mbt:43` (+60 more) | covered |
-| `make_deadline` | function | `src/deadline_wbtest.mbt:4`, `src/deadline_wbtest.mbt:13`, `src/industrial_test.mbt:68` (+1 more) | covered |
-| `make_learnt_clause` | function | `src/incremental_test.mbt:233`, `src/solver_test.mbt:226`, `src/solver_wbtest.mbt:254` (+5 more) | covered |
+| `literal` | function | `src/api_coverage_test.mbt:5`, `src/api_coverage_test.mbt:6`, `src/api_coverage_test.mbt:7` (+268 more) | covered |
+| `make_clause` | function | `src/api_coverage_test.mbt:41`, `src/api_coverage_test.mbt:42`, `src/api_coverage_test.mbt:43` (+62 more) | covered |
+| `make_deadline` | function | `src/deadline_wbtest.mbt:4`, `src/deadline_wbtest.mbt:13`, `src/error_test.mbt:56` (+2 more) | covered |
+| `make_learnt_clause` | function | `src/error_test.mbt:20`, `src/incremental_test.mbt:233`, `src/solver_test.mbt:226` (+6 more) | covered |
 | `minimize_assumptions` | function | `src/core_test.mbt:20` | covered |
 | `n_queens` | function | `src/api_coverage_test.mbt:31`, `src/puzzles_test.mbt:40`, `src/puzzles_test.mbt:47` (+1 more) | covered |
-| `new_solver` | function | `src/api_coverage_test.mbt:3` | covered |
-| `parse_dimacs` | function | `src/api_coverage_test.mbt:56`, `src/api_coverage_test.mbt:71`, `src/api_coverage_test.mbt:90` (+37 more) | covered |
+| `new_solver` | function | `src/api_coverage_test.mbt:3`, `src/ema_test.mbt:93`, `src/ema_test.mbt:117` | covered |
+| `parse_dimacs` | function | `src/api_coverage_test.mbt:56`, `src/api_coverage_test.mbt:71`, `src/api_coverage_test.mbt:90` (+49 more) | covered |
 | `preprocess` | function | `src/api_coverage_test.mbt:45`, `src/preprocess_test.mbt:76`, `src/preprocess_test.mbt:96` (+10 more) | covered |
-| `satisfies` | function | `src/incremental_sequence_test.mbt:29`, `src/incremental_sequence_test.mbt:65`, `src/industrial_test.mbt:106` (+19 more) | covered |
-| `solve` | function | `src/api_coverage_test.mbt:9`, `src/api_coverage_test.mbt:10`, `src/api_coverage_test.mbt:57` (+70 more) | covered |
+| `satisfies` | function | `src/ema_test.mbt:38`, `src/ema_test.mbt:109`, `src/incremental_sequence_test.mbt:29` (+21 more) | covered |
+| `solve` | function | `src/api_coverage_test.mbt:9`, `src/api_coverage_test.mbt:10`, `src/api_coverage_test.mbt:57` (+85 more) | covered |
 | `solve_with_assumptions` | function | `src/edge_test.mbt:119`, `src/incremental_test.mbt:138`, `src/incremental_test.mbt:158` (+9 more) | covered |
 | `solve_with_deadline` | function | `src/deadline_test.mbt:30`, `src/deadline_test.mbt:47`, `src/deadline_test.mbt:62` | covered |
 | `solve_with_drup` | function | `src/drup_test.mbt:6`, `src/drup_test.mbt:12`, `src/drup_test.mbt:16` (+5 more) | covered |
@@ -76,7 +78,7 @@ Two consequences of these literal rules are worth calling out. First, methods ar
 | Symbol | Category | Reference(s) | Status |
 | --- | --- | --- | --- |
 | `CnfBuilder::add` | method | `src/cnf_test.mbt:18`, `src/cnf_test.mbt:121`, `src/cnf_test.mbt:128` | covered |
-| `CnfBuilder::add_clause` | method | `src/cnf_test.mbt:20`, `src/incremental_sequence_test.mbt:49`, `src/incremental_test.mbt:103` (+6 more) | covered |
+| `CnfBuilder::add_clause` | method | `src/cnf_test.mbt:20`, `src/ema_test.mbt:99`, `src/incremental_sequence_test.mbt:49` (+7 more) | covered |
 | `CnfBuilder::at_least_one` | method | `src/cnf_test.mbt:111` | covered |
 | `CnfBuilder::at_most_one` | method | `src/cnf_test.mbt:105` | covered |
 | `CnfBuilder::build` | method | `src/cnf_test.mbt:122`, `src/cnf_test.mbt:133` | covered |
@@ -85,7 +87,7 @@ Two consequences of these literal rules are worth calling out. First, methods ar
 | `CnfBuilder::imply` | method | `src/cnf_test.mbt:95` | covered |
 | `CnfBuilder::new` | method | `src/api_coverage_test.mbt:4`, `src/cnf_test.mbt:4`, `src/cnf_test.mbt:14` (+22 more) | covered |
 | `CnfBuilder::new_variable` | method | `src/cnf_test.mbt:5`, `src/cnf_test.mbt:6`, `src/cnf_test.mbt:7` (+15 more) | covered |
-| `Solver::add_clause` | method | `src/cnf_test.mbt:20`, `src/incremental_sequence_test.mbt:49`, `src/incremental_test.mbt:103` (+6 more) | covered |
+| `Solver::add_clause` | method | `src/cnf_test.mbt:20`, `src/ema_test.mbt:99`, `src/incremental_sequence_test.mbt:49` (+7 more) | covered |
 | `Solver::add_literals` | method | `src/api_coverage_test.mbt:5`, `src/api_coverage_test.mbt:6`, `src/api_coverage_test.mbt:7` (+15 more) | covered |
 | `Solver::clause_count` | method | `src/api_coverage_test.mbt:13`, `src/api_coverage_test.mbt:14`, `src/incremental_test.mbt:12` (+6 more) | covered |
 | `Solver::clear_learnts` | method | `src/incremental_sequence_test.mbt:58`, `src/incremental_test.mbt:182`, `src/industrial_test.mbt:37` | covered |
@@ -94,7 +96,8 @@ Two consequences of these literal rules are worth calling out. First, methods ar
 | `Solver::learnt_clause_count` | method | `src/incremental_sequence_test.mbt:59`, `src/incremental_sequence_test.mbt:86`, `src/incremental_test.mbt:180` (+7 more) | covered |
 | `Solver::new` | method | `src/api_coverage_test.mbt:4`, `src/cnf_test.mbt:4`, `src/cnf_test.mbt:14` (+22 more) | covered |
 | `Solver::reset` | method | `src/incremental_test.mbt:221` | covered |
-| `Solver::solve` | method | `src/api_coverage_test.mbt:9`, `src/api_coverage_test.mbt:10`, `src/api_coverage_test.mbt:57` (+70 more) | covered |
+| `Solver::set_ema_alpha` | method | `src/ema_test.mbt:94`, `src/ema_test.mbt:119`, `src/ema_test.mbt:127` | covered |
+| `Solver::solve` | method | `src/api_coverage_test.mbt:9`, `src/api_coverage_test.mbt:10`, `src/api_coverage_test.mbt:57` (+85 more) | covered |
 | `Solver::solve_calls` | method | `src/incremental_test.mbt:68`, `src/incremental_test.mbt:224`, `src/industrial_test.mbt:76` | covered |
 | `Solver::solve_with_proof` | method | `src/industrial_test.mbt:41` | covered |
 
@@ -102,7 +105,7 @@ Two consequences of these literal rules are worth calling out. First, methods ar
 
 | Symbol | Category | Reference(s) | Status |
 | --- | --- | --- | --- |
-| `Clause` | struct | type-level · `src/deadline_test.mbt:3`, `src/deadline_test.mbt:5`, `src/edge_test.mbt:48` (+38 more) | covered |
+| `Clause` | struct | type-level · `src/deadline_test.mbt:3`, `src/deadline_test.mbt:5`, `src/edge_test.mbt:48` (+40 more) | covered |
 | `CnfBuilder` | struct | type-level · `src/cnf_test.mbt:4`, `src/cnf_test.mbt:14`, `src/cnf_test.mbt:33` (+6 more) | covered |
 | `Deadline` | struct | type-level · `src/preprocess_wbtest.mbt:8` | covered |
 | `Literal` | struct | type-level · `src/core_test.mbt:2`, `src/deadline_test.mbt:7`, `src/edge_test.mbt:47` (+24 more) | covered |
@@ -123,7 +126,7 @@ Two consequences of these literal rules are worth calling out. First, methods ar
 
 | Symbol | Category | Reference(s) | Status |
 | --- | --- | --- | --- |
-| `ParseError` | suberror | type-level · `src/core_test.mbt:21`, `src/core_test.mbt:41`, `src/deadline_test.mbt:35` (+40 more) | covered |
+| `ParseError` | suberror | type-level · `src/core_test.mbt:21`, `src/core_test.mbt:41`, `src/deadline_test.mbt:35` (+48 more) | covered |
 
 ## Missing (0)
 

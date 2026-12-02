@@ -4,10 +4,23 @@
 
 ## [Unreleased]
 
-- 新增可选确定性 EMA 活动度：`solve` / `solve_without_proof` / `solve_with_drup` 增加 `ema_alpha? : Double = 0.0`，新增 `Solver::set_ema_alpha`；`0 < alpha <= 1` 时冲突登记变量按 `(1 - alpha) * activity + alpha` 更新，默认 `0.0` 完全走原 VSIDS 路径，统计逐字段不变。非法 alpha（负数、大于 1、NaN）抛出 `ParseError`。
-- CLI 新增 `--ema`（默认 alpha `0.1`）与 `--ema-alpha FLOAT`（`0 < FLOAT <= 1`，隐含 `--ema`），可与 `--json` / `--proof` / `--drup` 组合；非法值退出码 `2`。`--drup` 路径同样接收 EMA 系数，输出证书仍由 `scripts/check_drup.py` 验证。
-- 新增 `src/ema_test.mbt`：默认与 EMA 结论一致、SAT 模型复核、同输入统计可复现、非法 alpha 与 `Solver::set_ema_alpha` 路径；测试数 134 → 141。
-- `docs/BENCHMARKS.md` 增加固定小集 A/B（同一预算、同一超时），记录默认与 EMA 的结论、冲突与墙钟；未观察到稳定收益时明确标注。
+## [0.5.0] - 2026-12-02
+
+### 新增与改进
+
+- 新增可选确定性 EMA 活动度：`solve` / `solve_without_proof` / `solve_with_drup` 增加 `ema_alpha? : Double = 0.0`，新增 `Solver::set_ema_alpha`；`0 < alpha <= 1` 时冲突登记变量按 `(1 - alpha) * activity + alpha` 更新，默认 `0.0` 完全走原 VSIDS 路径，统计逐字段不变。非法 alpha（负数、大于 1、NaN）抛出 `ParseError`。CLI 新增 `--ema`（默认 alpha `0.1`）与 `--ema-alpha FLOAT`（`0 < FLOAT <= 1`，隐含 `--ema`），可与 `--json` / `--proof` / `--drup` 组合；非法值退出码 `2`。`--drup` 路径同样接收 EMA 系数，输出证书仍由 `scripts/check_drup.py` 验证。固定小集 A/B 显示 EMA 在 PHP(7,6) 把冲突从 641 降到 621/450、在 PHP(8,7) 从 8497 降到 1557/774，但在 `bf0432-007` 上略有上升，因此不设为默认，也不声明普遍收益；原始记录见 `docs/BENCHMARKS.md` 第 9 节。
+- 新增统一 UNSAT 证书矩阵与验证入口：`scripts/cert_matrix.json` 覆盖 9 个用例（4 个正向 + 5 个负向），`scripts/verify_certificates.py` 按 `checkers` 字段过滤并支持 internal / dratify / drat-trim；新增 `.github/workflows/certificates.yml`，固定 `drat-trim` commit `2e3b2dc0ecf938addbd779d42877b6ed69d9a985`，internal 9/9、drat-trim 4/4 正向用例；负向覆盖 `--bounded-preprocess` 拒绝、预算/墙钟耗尽、SAT 无证书与伪造/截断证书拒绝。
+- 新增性能门禁：`scripts/bench_gate.py` 按实例比较结论与冲突数，容差默认 5%，拒绝 NaN/Inf 容差；`docs/bench-baseline.json` 固定 102 条记录（本地 50 + 公开 52），新增 `.github/workflows/bench.yml` 在 PR 上对稳定顺序前 10 个本地实例运行门禁并输出逐实例墙钟。2026-12-02 的完整本地 50 实例门禁为 50/50 unchanged、退出 0；restart=200 候选在 11/50 实例上冲突回归超过 5%，因此默认配置（restart 100、LBD 窗口 50、`max_learnts=20000`、EMA 0）保持不变。
+- 固定 119 个 SAT Competition 2005–2024 实例（52 个 2005–2011 工业/应用赛道 + 67 个 2018–2024 主赛道）：新增 `scripts/sat_competition_manifest.json`（`instance_count: 119`，逐实例 SHA-256 与压缩包校验）与分层 `scripts/bench_public.py`；支持 `--track` / `--year` / `--limit` / `--self-test`，输出 PAR-2 聚合、按赛道 Markdown 与 JSON 报告，UNKNOWN/超时行不剔除。本地缓存中可用的 52 个旧工业实例纳入门禁基线。
+- 新增确定性与 fuzz 回归：`scripts/check_determinism.py` 对重复运行与 native / wasm-gc / js 输出做逐字段比较，明确剔除墙钟、RSS 与跨平台浮点；`scripts/fuzz_dimacs.py` 增加固定种子 DIMACS 模糊测试（CI 500 次、seed `20261202`），并拒绝逃逸仓库的语料符号链接；新增 CLI 错误分类与退出码测试。
+- API 文档与覆盖门禁：`docs/API.md` 逐符号覆盖 55 个公开符号，`docs/api-coverage.md` 由 `scripts/api_test_coverage.py` 生成并保持 55/55；`scripts/check_docs_coverage.py` 检查文档缺节；新增 `.github/workflows/api.yml` 与 `.github/workflows/fuzz.yml`。
+- CI 与发布流水线：新增 tag 触发的 `.github/workflows/release.yml`（校验 tag 与 `moon.mod` 版本一致、构建 native/wasm-gc、生成 `SHA256SUMS` 与 tarball）、`certificates.yml`、`bench.yml`、`api.yml`、`fuzz.yml`；`scripts/quickstart.sh` 提供 10 分钟端到端演练（空目录消费项目、SAT/UNSAT、DRUP 独立验收、`elapsed_s < 600` 断言），`scripts/quickstart_consumer.sh` 改为可重复执行并在失败时输出命令与 stdout/stderr。
+
+### 兼容性
+
+- 公开 API 仅新增可选的 `ema_alpha~` 参数与 `Solver::set_ema_alpha`，`docs/api-baseline.txt` 已包含这些符号；0.5.0 不再改动 API 基线，不删除或修改既有公开签名。
+- 默认行为不变：`ema_alpha=0.0` 走原 VSIDS 路径；restart 间隔、LBD 窗口、`max_learnts=20000` 与预处理默认值均未调整。
+- 测试数从 120 增至 141，native、wasm-gc release、js 三目标通过；已知工具链缺陷（`Array[String][:].join` 在 native release 下对单元素数组崩溃，导致 `moon test --release --target native` 测试驱动 `0xC0000005`）仍存在，release CLI 与可执行程序不受影响。
 
 ## [0.4.0] - 2026-12-01
 

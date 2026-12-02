@@ -1,6 +1,6 @@
 # UNSAT 证书与第三方检查器
 
-本文件记录 quiescent 的 UNSAT 证书格式、独立检查器接入方式、生成与验证命令、CI 覆盖范围，以及不产生证书的边界。项目版本保持 `0.4.0`，本文档不改变任何运行时行为。
+本文件记录 quiescent 的 UNSAT 证书格式、独立检查器接入方式、生成与验证命令、CI 覆盖范围，以及不产生证书的边界。项目版本保持 `0.5.0`，本文档不改变任何运行时行为。
 
 ## 1. 结论
 
@@ -183,7 +183,7 @@ python -I -B scripts/verify_certificates.py \
 
 | 检查器 | 版本/标识 | 状态 |
 | --- | --- | --- |
-| `scripts/check_drup.py` | 仓库 `0.4.0` 工作树 | 已验证：`examples/formula.cnf`、PHP(7,6)、PHP(8,7)、PHP(8,7)+单元变体、PHP(8,7) `max_learnts=100`（14909 additions / 14808 deletions）均通过 |
+| `scripts/check_drup.py` | 仓库 `0.5.0` 工作树 | 已验证：`examples/formula.cnf`、PHP(7,6)、PHP(8,7)、PHP(8,7)+单元变体、PHP(8,7) `max_learnts=100`（14909 additions / 14808 deletions）均通过 |
 | `drat-trim` | commit `2e3b2dc0ecf938addbd779d42877b6ed69d9a985`（2024-11-25） | 本地已验证（2026-12-02）：以 GCC 15.2.0 从该 commit 的 `drat-trim.c` 构建，`scripts/cert_matrix.json` 的 4 个正向用例（`examples/formula.cnf`、PHP(7,6)、PHP(8,7)+单元变体、PHP(8,7) `max_learnts=100`）均输出 `s VERIFIED`，证据 `_build/graph-evidence/TRUST-02/drat-trim-matrix.log`。Windows/MSYS2 本地构建需 `-Dgetc_unlocked=getc`，Linux CI 使用上游 Makefile。GitHub Actions 尚未实际运行，CI 状态为未验证 |
 | `dratify` | PyPI `0.1.11`（Apache-2.0） | 未验证：本地未安装，也没有 `dratify` 可执行文件；已验证“缺失时退出 2 且提示清晰”。仓库既有 `ci.yml` 通过其 Python API 验证 PHP(7,6)，与本脚本的 `--checker dratify` 路径不同 |
 

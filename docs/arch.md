@@ -6,7 +6,7 @@
 
 quiescent 是 MoonBit 实现的单线程顺序 CDCL SAT 求解器。工业化目标是成为可被生产系统长期嵌入的确定性 SAT 组件，判据见 [ROADMAP.md](ROADMAP.md)：嵌入性、可信性、可度量、可运维、可维护。
 
-当前版本 `0.4.0`，模块名 `soehi/quiescent`，源码根为仓库根（`source = "."`），许可证 Apache-2.0。公开 API 位于 `soehi/quiescent/src`，CLI 位于 `cmd/main`。
+当前版本 `0.5.0`，模块名 `soehi/quiescent`，源码根为仓库根（`source = "."`），许可证 Apache-2.0。公开 API 位于 `soehi/quiescent/src`，CLI 位于 `cmd/main`。
 
 ## 2. 模块分层
 

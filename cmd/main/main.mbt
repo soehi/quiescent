@@ -694,7 +694,7 @@ fn execute(arguments : Array[String]) -> Command raise {
   match arguments[0] {
     "-h" | "--help" | "help" => Help
     "-V" | "--version" | "version" => {
-      print_text("quiescent 0.4.0\n")
+      print_text("quiescent 0.5.0\n")
       Exit(0)
     }
     "solve" => command_solve(arguments[1:].to_owned())
