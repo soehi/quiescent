@@ -2,6 +2,8 @@
 
 本文面向把 quiescent 当作组件嵌入服务的开发者，说明集成流程、失败语义、超时、证书验收与部署检查清单。逐符号签名、参数、错误语义与最小示例见 [API 参考](API.md)；算法与内部结构见 [ARCHITECTURE](../ARCHITECTURE.md)，可复现输出见 [DEMO](DEMO.md)。
 
+**10 分钟集成演练**：在仓库根目录运行 `bash scripts/quickstart.sh`，脚本会从空目录创建 MoonBit 消费项目、从 mooncakes 安装 `soehi/quiescent@0.4.0`、完成一次 SAT 与一次 UNSAT 求解，并用 `solve_with_drup` 生成 DRUP 证书交给 `scripts/check_drup.py` 独立验证，最后打印 `elapsed_s` 并断言小于 600。前置条件：PATH 中有 `moon`（MoonBit CLI）与 `python`（3.x），可执行 `bash`（Windows 用 Git Bash），首次运行需要能访问 mooncakes registry；支持 `QUIESCENT_VERSION`、`QUIESCENT_CONSUMER_DIR`、`QUIESCENT_MOON_HOME` 与 `TMPDIR` 覆盖默认行为。
+
 ## 1. 适用场景
 
 适合：
@@ -46,7 +48,7 @@ fn check(config_cnf : String) -> Unit raise {
 
 `clauses` 必须只含原始子句；`learnt=true` 的输入会被拒绝。变量编号从 1 开始。
 
-干净消费项目的完整演练见 [scripts/quickstart_consumer.sh](../scripts/quickstart_consumer.sh)。
+干净消费项目的完整演练见 `bash scripts/quickstart.sh`（[脚本](../scripts/quickstart.sh)，含 SAT/UNSAT、DRUP 证书独立验收与 10 分钟耗时断言）；仅 SAT/UNSAT 的轻量版本见 [scripts/quickstart_consumer.sh](../scripts/quickstart_consumer.sh)。
 
 ## 3. 结果与错误契约
 
