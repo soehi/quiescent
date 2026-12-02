@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   test-and-build:
-    name: ${{ matrix.os }} / moonc v1.0.0-rc1
+    name: ${{ matrix.os }} / moonc v1.0.0-rc1+3c0520448 (dev)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -24,11 +24,21 @@ jobs:
 
       - name: Set up MoonBit
         uses: hustcer/setup-moonbit@618b32d610fecdbe9069cefcc01b7bcdb03ede29 # v1.26
+        env:
+          # 固定使用同一提交的 dev 构建：stable rc1 的 native release 测试驱动在
+          # Windows 上以 0xC0000005 崩溃，dev 构建已修复；版本与 core 都必须固定，
+          # 避免 latest 漂移。对应归档为
+          # cli.moonbitlang.com/binaries/1.0.0-rc1+3c0520448/moonbit-<platform>-dev.*。
+          MOONBIT_INSTALL_DEV: "1"
         with:
-          version: latest
+          version: "1.0.0-rc1+3c0520448"
+          core-version: "1.0.0-rc1+3c0520448"
 
       - name: Show toolchain versions
-        run: moon version --all
+        shell: bash
+        run: |
+          moon version --all
+          moon version --all | grep -q 'v1.0.0-rc1+3c0520448-dev'
 
       - name: Check types and warnings
         run: moon check --deny-warn
@@ -53,6 +63,9 @@ jobs:
 
       - name: Test native
         run: moon test --target native
+
+      - name: Test native in release mode
+        run: moon test --release --target native
 
       - name: Test wasm-gc in release mode
         run: moon test --target wasm-gc --release

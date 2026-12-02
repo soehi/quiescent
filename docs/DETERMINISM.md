@@ -6,7 +6,7 @@
 
 在以下条件全部相同时，求解结论、SAT 模型与 `Statistics` 必须逐字段一致：
 
-- 同一 MoonBit 工具链版本与同一编译器提交（以 `moon version --all` 记录；CI 固定为 `setup-moonbit` 的 `latest`）；
+- 同一 MoonBit 工具链版本与同一编译器提交（以 `moon version --all` 记录；CI 固定为 `setup-moonbit` 的 `1.0.0-rc1+3c0520448` dev 构建，见第 8 节）；
 - 同一构建目标（native / wasm-gc / js）与同一构建模式（debug / release）；
 - 同一输入文件（字节级相同）；
 - 同一冲突预算 `budget`，以及同一组影响搜索路径的选项：`max_learnts`、`bounded_preprocess`；
@@ -140,5 +140,43 @@ UNKNOWN 路径同样可验收：`--budget 0` 下 `php_7_6.cnf` 应稳定返回 `
 
 - 本检查在同一台机器上验证“同工具链、同目标、同输入、同预算”的可复现性；不证明跨机器或跨编译器版本一致。
 - `budget` 是确定性上限；`--timeout-ms` 基于单调时钟，截止时间触发与否取决于机器速度，因此不作为确定性验收选项。
-- Windows 上 `moon test --release --target native` 仍受工具链的 native release 测试驱动缺陷影响（见 [arch.md](arch.md)）；本脚本的 native 目标固定为非 release 模式，release CLI 的构建与运行不受影响。
+- stable rc1（moonc `v1.0.0-rc1+3c0520448`）在 Windows 上的 `moon test --release --target native` 会因 native release 测试驱动缺陷以 `0xC0000005` 退出；CI 与 release native 验收固定使用同一提交的 dev 构建（见第 8 节），本脚本的 native 目标仍固定为非 release 模式。
 - 结果与统计的语义、预算/超时契约见 [INTEGRATION.md](INTEGRATION.md)，内部不变量见 [arch.md](arch.md)。
+
+## 8. 工具链固定与 release native 验收
+
+### 8.1 固定版本
+
+CI 与本地 release native 验收固定使用以下构建，不使用 `latest`：
+
+| 组件 | 版本字符串 |
+| --- | --- |
+| moon | `0.1.20261126 (ccd306a 2026-11-26)` |
+| moonc | `v1.0.0-rc1+3c0520448-dev (2026-11-26)` |
+| moonrun | `0.1.20261126 (ccd306a 2026-11-26)` |
+| core | `1.0.0-rc1+3c0520448` |
+
+`setup-moonbit` 的 `version` 与 `core-version` 均固定为 `1.0.0-rc1+3c0520448`，并设置 `MOONBIT_INSTALL_DEV=1` 选择同版本的 `-dev` 归档：
+
+- Windows：`https://cli.moonbitlang.com/binaries/1.0.0-rc1+3c0520448/moonbit-windows-x86_64-dev.zip`
+- Linux：`https://cli.moonbitlang.com/binaries/1.0.0-rc1+3c0520448/moonbit-linux-x86_64-dev.tar.gz`
+- macOS（arm64）：`https://cli.moonbitlang.com/binaries/1.0.0-rc1+3c0520448/moonbit-darwin-aarch64-dev.tar.gz`
+- core：`https://cli.moonbitlang.com/cores/core-1.0.0-rc1+3c0520448.zip`（Windows）或 `.tar.gz`（Linux/macOS）
+
+三个工具链归档与 core 归档均已在上述固定路径探测为 HTTP 200。CI 的 “Show toolchain versions” 步骤要求 `moon version --all` 输出包含 `v1.0.0-rc1+3c0520448-dev`，否则 workflow 直接失败，不会静默回退到 `latest`。
+
+### 8.2 缺陷与证据
+
+stable rc1 在 Windows 上生成 native release 测试驱动时产生 30 条 C4047 类型不匹配告警；`_build/native/release/test/src/src.blackbox_test.exe` 以 `0xC0000005` 退出。加入 `--no-parallelize` 仍崩溃，单文件过滤无测试入口，whitebox 驱动在 `parse_args` 直接 panic。生成驱动位于 `_build/native/release/test/src/__generated_driver_for_blackbox_test.mbt`；未修改任何 `__generated_driver_*` 文件，也不把生成文件作为长期修复。
+
+同一提交的 dev 构建无 C4047 告警，隔离工具链上的验收命令真实通过：
+
+```text
+Total tests: 151, passed: 151, failed: 0.
+EXIT=0
+```
+
+- 未删除、跳过或改写任何测试；`src/*_test.mbt`、`src/*_wbtest.mbt` 未改动。
+- 未修改运行时、公开 API、版本号或 `moon.mod` 项目版本。
+- 本地未升级全局 `~/.moon`；验收在隔离 `MOON_HOME` 中执行。
+- 原始日志：`_build/graph-evidence/OPS-05/acceptance-dev-toolchain.log`、`probe-moonc-dev.log`、`repro-default.log`、`toolchain.txt`。
