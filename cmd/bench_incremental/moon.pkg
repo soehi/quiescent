@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/bench",
+  "soehi/quiescent/src",
+}
+
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")

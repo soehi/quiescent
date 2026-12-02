@@ -1,0 +1,134 @@
+# 路线图：从教学求解器到可嵌入组件
+
+本文件定义 quiescent 的最终目标、验收判据与里程碑顺序。每个里程碑只承诺可验证的交付物，未完成项保持未勾选，不用"基本完成"描述。
+
+## 0. 最终目标
+
+**quiescent 1.0 = 可被生产系统长期嵌入的确定性 SAT 组件。**
+
+满足以下五条判据才算达到：
+
+1. **嵌入性**：增量求解 API（追加子句、多次求解、假设、重置），跨调用保留搜索状态；同一进程内可创建多个互不干扰的实例；公开 API 在 1.x 内向后兼容。
+2. **可信性**：SAT 模型可由调用方独立复核；UNSAT 输出标准 DRAT，能被 `drat-trim` 等第三方检查器验证；求解器不要求使用方"信任内部结论"。
+3. **可度量**：在公开工业实例集（SATLIB / SAT Competition 基准，至少 50 个可复现实例）上给出冲突数、墙钟时间与峰值内存；与至少一个成熟求解器（MiniSat 2.2 或 CaDiCaL）在同一机器上对照；超时与失败如实报告。
+4. **可运维**：native、`wasm-gc`、`js` 三目标 CI；确定性承诺（同工具链、同输入、同预算 → 同结论与同统计）；明确的资源边界（冲突预算、墙钟上限、学习库上限）；输入错误与求解失败的分类契约。
+5. **可维护**：架构文档与集成文档覆盖全部公开 API；回归集覆盖每个公开入口与历史缺陷；发布遵循 SemVer 并维护 CHANGELOG。
+
+## 1. 当前状态
+
+0.4.0 工作区已具备：
+
+- 顺序 CDCL 内核：冲突分析、递归子句最小化、watched literals、VSIDS 二叉最大堆、LBD 窗口 + Luby 重启；
+- 假设求解、非最小核心提取、极小核心收缩；
+- 结构化 `ProofStep` 轨迹、流式 DRUP 证书、独立 Python 检查器与 CI 中的 `dratify` 验收；
+- 冲突预算与墙钟上限，超时返回 `Unknown`；
+- DIMACS 解析/输出、CNF 构建器、数独与 N 皇后编码、CLI 与 JSON 输出；
+- `Solver` 增量 API：跨调用保留根层 trail、watch、学习子句、VSIDS 活动度与相位，每次调用撤销假设与非根层决策；
+- proof-safe 根层预处理（线性单元传播），以及显式开启的有界 SSR / 变量消去与模型重建；
+- 公开 SATLIB/DIMACS 实例的下载、SHA-256 固定与同机 MiniSat22 对照脚本；
+- native / `wasm-gc` / `js` 三目标 CI 与基准脚本。
+
+仍然存在的差距：
+
+- 公开工业实例的报告只覆盖固定 50 个 SATLIB/DIMACS 文件与本机工具链；未接入 SAT Competition 大型赛道；
+- 无 EMA 活动度、无常驻 inprocessing、无并行；
+- 0.4.0 之前的已发布版本只有 0.1.x，没有可独立构建的 0.3.0，性能回归基线只能用当前 HEAD 对比；
+- `max_learnts` 是精简目标而非硬内存上限：根层赋值的原因子句会被锁定。
+
+## 2. 里程碑
+
+### M1 · v0.3.0 —— 可嵌入
+
+目标：让求解器能作为组件放进服务，多次调用之间不重复学习。
+
+交付物：
+
+- [x] `Solver` 增量 API 与学习库持久化；
+- [x] 学习库条数目标（`max_learnts`）与 `clear_learnts`；
+- [x] 根层 UNSAT 短路与 `is_known_unsat`；
+- [x] 增量结果与一次性结果的随机差分测试；
+- [x] 第三方 DRAT 检查器互操作验收：PyPI `dratify` 0.1.11 验证 `php_7_6`、带单元变体与 CI 证书步骤；
+- [x] `INTEGRATION.md` 增量章节与 `ARCHITECTURE.md` 分层更新。
+
+验收标准：
+
+- `moon test --target native`、`--target wasm-gc`、`--target js` 全绿；
+- 增量求解与一次性求解在随机 3-SAT 上结论一致，SAT 模型通过复核；
+- 同一公式第二次求解结论不变，学习子句可复用；
+- 第三方检查器接受证书（CI 中固定版本 `dratify`）。
+
+### M2 · v0.4.0 —— 性能基线
+
+目标：把"能嵌入"提升到"性能可解释、数据可复现"。
+
+交付物：
+
+- [x] 递归子句最小化（MiniSat `ccmin_mode=2`）：PHP(7,6) 冲突 834 → 641（-23%），PHP(8,7) 持平；
+- [x] Glucose 风格 LBD 窗口重启，Luby 保留为兜底；实验中的“每 500 冲突强制根层重启”使 PHP(8,7) 冲突 8497 → 60192，已移除；
+- [x] `scripts/bench_public.py`：同一机器上对照 MiniSat22（PySAT）；50 个公开实例结论全部一致；`scripts/bench_compare.py` 保留 Glucose3 / CaDiCaL 通道；
+- [x] 公开基准集接入脚本：`scripts/fetch_public.py` 从 SATLIB 下载固定 50 个 DIMACS 文件；`scripts/fetch_industrial.py` 按 benchmark-database.de 实例 id 固定 52 个 SAT Competition 工业/应用赛道实例；两者都缓存到仓库外并记录 SHA-256，`scripts/bench_public.py` 做同机 MiniSat22 对照与 PAR-2/冲突/RSS 报告；
+- [x] 基准报告 `docs/BENCHMARKS.md` 与 `docs/PUBLIC-BENCHMARKS.md` 记录实例、机器口径与确定性检查。
+
+验收标准：
+
+- 基准集 ≥ 50 个实例，记录 PAR-2、冲突数、峰值内存；
+- 相同工具链与预算下重复运行 3 次，结论与统计一致；
+- [x] 公开实例集报告 PAR-2、总冲突与峰值内存；与 MiniSat22 的差距如实记录：SATLIB 50 例全部一致（19/31），工业/应用 52 例中两边判定的 18 例全部一致，5 秒上限下 quiescent 17 SAT / 1 UNSAT / 33 UNKNOWN / 1 超时，PAR-2 总和 346.40 s vs MiniSat22 314.20 s。没有可构建的 0.3.0，版本间改进无法声称。
+
+### M3 · v0.5.0 —— 预处理与资源边界
+
+目标：缩小与工业求解器的差距，并把内存行为变成契约。
+
+交付物：
+
+- [x] 根层单元传播预处理，已接入 `solve_core`；
+- [x] 纯文字消除模块（默认关闭，证书路径不启用）；
+- [x] 有界 self-subsuming 与变量消去，显式开启（`bounded_preprocess`），带模型重建与差分测试；
+- [x] 学习库 LBD 分档保留与条数精简目标（`max_learnts`，默认 20000）；
+- [x] 真增量：跨 `solve` 保留根层 trail、watch、活动度与相位，调用间撤销假设；
+- [x] 预处理统计并入公开 `Statistics`（`preprocessed_clauses`、`preprocessed_literals`、`eliminated_variables`）。
+
+预处理接入方案（已实施）：
+
+- 调用点：`solve_core` 完成归一化后、构建 watch 表前，调用 `preprocess_normalized`；`Deadline` 每约 1024 个工作单元检查，超时经 `PpDeadline` 转 `Unknown`。
+- 变量空间：`max_var` 覆盖原公式、预处理赋值与假设变量，模型构建与 `validate_model` 才能覆盖全体。
+- 根层种子：`assignments` 写入 `assign`/`levels=0`/`reasons=-1`，在进入搜索前压入 trail，`qhead` 置尾。
+- 证书：预处理不额外补行；被化简子句可由检查器从原公式重现根层单元传播；直接判 UNSAT 时调用 `proof.unsat()`。带单元且发生学习库删除的 PHP(8,7) 变体已验证。
+- 纯文字：只在独立预处理 API 中可开启，求解路径不启用，避免非蕴含赋值进入学习子句。
+- 有界 SSR/BVE：只接入 `solve_without_proof(bounded_preprocess=true)`；不生成证书、不支持假设与增量。
+
+验收标准：
+
+- [x] 预处理在基准集上可量化减少变量与子句数，且不改变可满足性结论。50 个公开实例中 PARITY 家族触发根层化简（`par16-1` 移除 1466 条子句、3958 次文字出现），结论与 MiniSat22 全部一致；带单元变体（PHP(7,6)+unit、PHP(8,7)+unit）经 `check_drup.py` 与 `dratify` 验证；
+- [x] 学习库条数目标在压力实例上生效：PHP(8,7) 限 100 时冲突 14909、证书与结论不变；真实瞬时峰值约 2479，作为契约如实报告；
+- [x] 增量求解总冲突与墙钟低于每次重建：PHP 7/6 守卫载荷 7 轮，568 vs 2564 冲突、约 10.4 vs 47.7 ms 中位数，见 `docs/INCREMENTAL-BENCHMARK.md`。
+
+### M4 · v1.0.0 —— API 冻结与发布
+
+目标：第三方按文档即可完成集成与证书验证。
+
+交付物：
+
+- 公开 API 冻结，SemVer 承诺写入 README；
+- [x] 完整基准报告与集成指南（`docs/BENCHMARKS.md`、两份公开实例报告、`docs/INTEGRATION.md`）；
+- mooncakes 发布与版本 tag；
+- 文档覆盖全部公开函数与错误路径。
+
+验收标准：
+
+- 新用户按 `docs/INTEGRATION.md` 在 10 分钟内完成一次求解与一次证书验证；
+- 公开 API 列表与 `pkg.generated.mbti` 完全一致；
+- 1.0 发布后 1.x 只做向后兼容变更。
+
+## 3. 明确不做
+
+- 并行求解（1.x 之前不进入路线图）；
+- 与商业求解器的吞吐竞赛；
+- LRAT / FRAT 证书（DRAT 满足当前验收需求）；
+- GPU 或分布式求解。
+
+## 4. 验收口径
+
+- 每个里程碑结束时，`CHANGELOG.md` 记录变更，`docs/` 记录验收数据与复现命令。
+- 未实际运行的检查不得写"通过"；只写"已验证"或"未验证"。
+- 性能结论必须附带机器、工具链、实例集与命令，否则视为未验证。

@@ -1,0 +1,729 @@
+{
+  "counts": {
+    "sat": 8,
+    "total": 50,
+    "unknown": 30,
+    "unsat": 12
+  },
+  "generated_by": "scripts/gen_instances.py",
+  "instances": [
+    {
+      "clauses": 1992,
+      "expected": "sat",
+      "kind": "coloring",
+      "name": "coloring_sat_n60_k3_s1",
+      "parameters": {
+        "colors": 3,
+        "edges": 584,
+        "seed": 1
+      },
+      "path": "examples/bench/industrial/coloring/coloring_sat_n60_k3_s1.cnf",
+      "sha256": "c22d554be1fe1e45ae490f0c2f9c08be2170e74fd941a46834efacec406c67e5",
+      "size_bytes": 21732,
+      "variables": 180
+    },
+    {
+      "clauses": 2028,
+      "expected": "sat",
+      "kind": "coloring",
+      "name": "coloring_sat_n60_k3_s2",
+      "parameters": {
+        "colors": 3,
+        "edges": 596,
+        "seed": 2
+      },
+      "path": "examples/bench/industrial/coloring/coloring_sat_n60_k3_s2.cnf",
+      "sha256": "b883c84b3ff2c08513d61a9df349804764ae0c6b2749e01d2ce033fa60baa0de",
+      "size_bytes": 22152,
+      "variables": 180
+    },
+    {
+      "clauses": 2142,
+      "expected": "sat",
+      "kind": "coloring",
+      "name": "coloring_sat_n60_k3_s3",
+      "parameters": {
+        "colors": 3,
+        "edges": 634,
+        "seed": 3
+      },
+      "path": "examples/bench/industrial/coloring/coloring_sat_n60_k3_s3.cnf",
+      "sha256": "982faae1ca749ebf69a23d82fd0257c580e2bdfcfeca1d462364316c4a1ddf48",
+      "size_bytes": 23379,
+      "variables": 180
+    },
+    {
+      "clauses": 1953,
+      "expected": "sat",
+      "kind": "coloring",
+      "name": "coloring_sat_n60_k3_s4",
+      "parameters": {
+        "colors": 3,
+        "edges": 571,
+        "seed": 4
+      },
+      "path": "examples/bench/industrial/coloring/coloring_sat_n60_k3_s4.cnf",
+      "sha256": "d189e523f71cae29e11322344cd21d759a585a6f85436db2b1a73c20d30614a9",
+      "size_bytes": 21393,
+      "variables": 180
+    },
+    {
+      "clauses": 2106,
+      "expected": "unsat",
+      "kind": "coloring",
+      "name": "coloring_unsat_n60_k3_s101",
+      "parameters": {
+        "colors": 3,
+        "edges": 622,
+        "seed": 101
+      },
+      "path": "examples/bench/industrial/coloring/coloring_unsat_n60_k3_s101.cnf",
+      "sha256": "b97fe245d1dc6667e690b383257e67621040fae4648beb5af3ed29eb70ae932d",
+      "size_bytes": 22909,
+      "variables": 180
+    },
+    {
+      "clauses": 2001,
+      "expected": "unsat",
+      "kind": "coloring",
+      "name": "coloring_unsat_n60_k3_s102",
+      "parameters": {
+        "colors": 3,
+        "edges": 587,
+        "seed": 102
+      },
+      "path": "examples/bench/industrial/coloring/coloring_unsat_n60_k3_s102.cnf",
+      "sha256": "a72f06d9a0c511813ca645f749073d4b1ae6d7fdf2499dc5f7cae4c146b55436",
+      "size_bytes": 21898,
+      "variables": 180
+    },
+    {
+      "clauses": 1995,
+      "expected": "unsat",
+      "kind": "coloring",
+      "name": "coloring_unsat_n60_k3_s103",
+      "parameters": {
+        "colors": 3,
+        "edges": 585,
+        "seed": 103
+      },
+      "path": "examples/bench/industrial/coloring/coloring_unsat_n60_k3_s103.cnf",
+      "sha256": "cfe109996669e0de057f40f5e5f788b3246fa261bb1464aa7f9a5d6e31c22488",
+      "size_bytes": 21646,
+      "variables": 180
+    },
+    {
+      "clauses": 2013,
+      "expected": "unsat",
+      "kind": "coloring",
+      "name": "coloring_unsat_n60_k3_s104",
+      "parameters": {
+        "colors": 3,
+        "edges": 591,
+        "seed": 104
+      },
+      "path": "examples/bench/industrial/coloring/coloring_unsat_n60_k3_s104.cnf",
+      "sha256": "50248ea6486bb8125239b6cac929005f65f3c5375feb4784da6a800b8cbc1909",
+      "size_bytes": 21850,
+      "variables": 180
+    },
+    {
+      "clauses": 81,
+      "expected": "unsat",
+      "kind": "php",
+      "name": "php_6_5",
+      "parameters": {
+        "holes": 5,
+        "pigeons": 6
+      },
+      "path": "examples/bench/industrial/php/php_6_5.cnf",
+      "sha256": "2b263a6e9bb7e8e3c5b81b8a42436cdae8f35780518f624d4d85a9d5c6b7dd93",
+      "size_bytes": 899,
+      "variables": 30
+    },
+    {
+      "clauses": 133,
+      "expected": "unsat",
+      "kind": "php",
+      "name": "php_7_6",
+      "parameters": {
+        "holes": 6,
+        "pigeons": 7
+      },
+      "path": "examples/bench/industrial/php/php_7_6.cnf",
+      "sha256": "5cd342b2b410e31742100ad45e6fe2b70f50fde81ac8543d08670226e54d2b14",
+      "size_bytes": 1439,
+      "variables": 42
+    },
+    {
+      "clauses": 204,
+      "expected": "unsat",
+      "kind": "php",
+      "name": "php_8_7",
+      "parameters": {
+        "holes": 7,
+        "pigeons": 8
+      },
+      "path": "examples/bench/industrial/php/php_8_7.cnf",
+      "sha256": "b9424a3926386f5e2fb044614e78767489cc2ea7cf5d28cc93d6984d1811f9ec",
+      "size_bytes": 2174,
+      "variables": 56
+    },
+    {
+      "clauses": 297,
+      "expected": "unsat",
+      "kind": "php",
+      "name": "php_9_8",
+      "parameters": {
+        "holes": 8,
+        "pigeons": 9
+      },
+      "path": "examples/bench/industrial/php/php_9_8.cnf",
+      "sha256": "67c5861439dd3c899f6b3e0eb6dcae1656d81408536ebb0d36d00e3f82773cf1",
+      "size_bytes": 3135,
+      "variables": 72
+    },
+    {
+      "clauses": 420,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m420_s1",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 1
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m420_s1.cnf",
+      "sha256": "0fb71950d98337697e8e1db085ca8a594f47b35af8db83d9a9fba190755c1eb6",
+      "size_bytes": 5293,
+      "variables": 100
+    },
+    {
+      "clauses": 420,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m420_s2",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 2
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m420_s2.cnf",
+      "sha256": "093018e6ee2cedfe4e0edfdc9a58e8505b6cdb2e5c99056c4554bb97eceb3217",
+      "size_bytes": 5309,
+      "variables": 100
+    },
+    {
+      "clauses": 420,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m420_s3",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 3
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m420_s3.cnf",
+      "sha256": "404bd73e0880efa5523e10ce4e1d37a1a465b6e35aa20cd56ebd9922e93eadcd",
+      "size_bytes": 5286,
+      "variables": 100
+    },
+    {
+      "clauses": 420,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m420_s4",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 4
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m420_s4.cnf",
+      "sha256": "563437c46587e777a68fc43e388cc2eee32df05a81da47c78ed8453a87803456",
+      "size_bytes": 5263,
+      "variables": 100
+    },
+    {
+      "clauses": 420,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m420_s5",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 5
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m420_s5.cnf",
+      "sha256": "6090396b6aeed05d44cc4282a7a22a16122e5354c418e1cb3f5debce27094ea7",
+      "size_bytes": 5267,
+      "variables": 100
+    },
+    {
+      "clauses": 430,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m430_s1",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 1
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m430_s1.cnf",
+      "sha256": "c08ae2f6c08fb7d2465c6d21f3376d09606f560287d9df785cb24644a5171c55",
+      "size_bytes": 5421,
+      "variables": 100
+    },
+    {
+      "clauses": 430,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m430_s2",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 2
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m430_s2.cnf",
+      "sha256": "fa0456b317ca89dcb48bb178fef2434d47835e668e6867508912e25fa4e3dfe0",
+      "size_bytes": 5428,
+      "variables": 100
+    },
+    {
+      "clauses": 430,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m430_s3",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 3
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m430_s3.cnf",
+      "sha256": "27f85567601e3d4f3ce3b2ae0a1cb2437778acefd1c96d2e1e578d7938f52262",
+      "size_bytes": 5409,
+      "variables": 100
+    },
+    {
+      "clauses": 430,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m430_s4",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 4
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m430_s4.cnf",
+      "sha256": "5484ad28784b0b5f8da014a0db272ba9fabe7b839f06b472e14d5d877cbd0ba7",
+      "size_bytes": 5385,
+      "variables": 100
+    },
+    {
+      "clauses": 430,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n100_m430_s5",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 5
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n100_m430_s5.cnf",
+      "sha256": "3c8cd9750cc0d4ed8d00a208aac8ef08bddba8171c34a0352405a5ea155eb188",
+      "size_bytes": 5390,
+      "variables": 100
+    },
+    {
+      "clauses": 630,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m630_s1",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 1
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m630_s1.cnf",
+      "sha256": "979a6a92ee32eeeba4700de17b853b18e709158e54be76f3c2234f403b5599aa",
+      "size_bytes": 8554,
+      "variables": 150
+    },
+    {
+      "clauses": 630,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m630_s2",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 2
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m630_s2.cnf",
+      "sha256": "218d75ce7bb015b44359c8d4aa324e68bb8def5b646dd6fb9f4b57d65967db87",
+      "size_bytes": 8549,
+      "variables": 150
+    },
+    {
+      "clauses": 630,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m630_s3",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 3
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m630_s3.cnf",
+      "sha256": "17a28e0526d04a1ad8a72ad4e5181fc50774dc2bf11ae9d7049941b980a81cc5",
+      "size_bytes": 8515,
+      "variables": 150
+    },
+    {
+      "clauses": 630,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m630_s4",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 4
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m630_s4.cnf",
+      "sha256": "6a366a04a9c3d2c0dabcdec7d065b886f7ede84b7642c1d0cba129c1d1bf0195",
+      "size_bytes": 8550,
+      "variables": 150
+    },
+    {
+      "clauses": 630,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m630_s5",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 5
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m630_s5.cnf",
+      "sha256": "b7da3a6c83731feb5a6609a7c31f0f0997e2f3c4ef64fa8b4907655af115e3e7",
+      "size_bytes": 8542,
+      "variables": 150
+    },
+    {
+      "clauses": 645,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m645_s1",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 1
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m645_s1.cnf",
+      "sha256": "6265345cd66cd2bad6aff3c8b709fca19c253bdf6cdef8200e068ac70e593535",
+      "size_bytes": 8754,
+      "variables": 150
+    },
+    {
+      "clauses": 645,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m645_s2",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 2
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m645_s2.cnf",
+      "sha256": "9aa53c5cc4cf28f09dc7231da072296c3621cee7af673cf8c7ff334a2a96fce8",
+      "size_bytes": 8740,
+      "variables": 150
+    },
+    {
+      "clauses": 645,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m645_s3",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 3
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m645_s3.cnf",
+      "sha256": "c8ae45e87b8eb7293ef4da77da0971ec5ffde30ac7ae008bcb0181f95f0e5464",
+      "size_bytes": 8712,
+      "variables": 150
+    },
+    {
+      "clauses": 645,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m645_s4",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 4
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m645_s4.cnf",
+      "sha256": "9b3f76478fb6e8764b90183cfcb9f5818a4a64a2ddda9ad59e9bb464da64cba0",
+      "size_bytes": 8744,
+      "variables": 150
+    },
+    {
+      "clauses": 645,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n150_m645_s5",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 5
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n150_m645_s5.cnf",
+      "sha256": "7784a5ec73d01b3d0e0eb2532d34f42f73d9f6c582c8c17f344be1b1ea2dc366",
+      "size_bytes": 8743,
+      "variables": 150
+    },
+    {
+      "clauses": 210,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m210_s1",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 1
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m210_s1.cnf",
+      "sha256": "96c7c248e6818f7b368f76847b4a271ae98172279f5644884551a0b9f41d655d",
+      "size_bytes": 2650,
+      "variables": 50
+    },
+    {
+      "clauses": 210,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m210_s2",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 2
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m210_s2.cnf",
+      "sha256": "bf4f64e28f65f90e2257a3cc3fca74c459c8863304616360f741496d09a55ee0",
+      "size_bytes": 2628,
+      "variables": 50
+    },
+    {
+      "clauses": 210,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m210_s3",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 3
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m210_s3.cnf",
+      "sha256": "c02da71180b74e84dc0454ba4cca28bc08501617a19cbde1b56e2ba6dc51a81b",
+      "size_bytes": 2594,
+      "variables": 50
+    },
+    {
+      "clauses": 210,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m210_s4",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 4
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m210_s4.cnf",
+      "sha256": "028af15c02567d15f366854fb61fb73124f8165afcec98d8f2fc498c15c833a8",
+      "size_bytes": 2652,
+      "variables": 50
+    },
+    {
+      "clauses": 210,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m210_s5",
+      "parameters": {
+        "ratio": 4.2,
+        "seed": 5
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m210_s5.cnf",
+      "sha256": "c86c7396d2b1f9d242ff6b7394882bca339bd5f172d539fddde221dd6e06c184",
+      "size_bytes": 2621,
+      "variables": 50
+    },
+    {
+      "clauses": 215,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m215_s1",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 1
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m215_s1.cnf",
+      "sha256": "e9501d387dbec4019fbd88599da4654853bdfd5bc33a60ea79571a0c2547a9cf",
+      "size_bytes": 2710,
+      "variables": 50
+    },
+    {
+      "clauses": 215,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m215_s2",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 2
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m215_s2.cnf",
+      "sha256": "2b009bbdc0548ce12ed5fb248a25130090ef96fbc5afe7d6f0b9106c2bae0583",
+      "size_bytes": 2689,
+      "variables": 50
+    },
+    {
+      "clauses": 215,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m215_s3",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 3
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m215_s3.cnf",
+      "sha256": "71455c2dfd731baf9ec5dc92428c11ebfe32914e1a8642f4a7592a860beb8a8b",
+      "size_bytes": 2656,
+      "variables": 50
+    },
+    {
+      "clauses": 215,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m215_s4",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 4
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m215_s4.cnf",
+      "sha256": "6a1efff5da8481503ff953e1615cb2c83116e1db428a078c8048ae8df1c53c33",
+      "size_bytes": 2704,
+      "variables": 50
+    },
+    {
+      "clauses": 215,
+      "expected": "unknown",
+      "kind": "random3sat",
+      "name": "random_3sat_n50_m215_s5",
+      "parameters": {
+        "ratio": 4.3,
+        "seed": 5
+      },
+      "path": "examples/bench/industrial/random3sat/random_3sat_n50_m215_s5.cnf",
+      "sha256": "8ebfa6f478e6b09a75a9baeee5e27b26607bee80fc7ab8ff49f6e064c63e1af8",
+      "size_bytes": 2680,
+      "variables": 50
+    },
+    {
+      "clauses": 192,
+      "expected": "unsat",
+      "kind": "tseitin",
+      "name": "tseitin_n48_s1",
+      "parameters": {
+        "charge_ones": 31,
+        "edges": 72,
+        "seed": 1
+      },
+      "path": "examples/bench/industrial/tseitin/tseitin_n48_s1.cnf",
+      "sha256": "5aa7d2d32f5d388a63f876faf16b618aa2c496bc4735813a237819dd1c8d85f0",
+      "size_bytes": 2453,
+      "variables": 72
+    },
+    {
+      "clauses": 192,
+      "expected": "sat",
+      "kind": "tseitin",
+      "name": "tseitin_n48_s101",
+      "parameters": {
+        "charge_ones": 42,
+        "edges": 72,
+        "seed": 101
+      },
+      "path": "examples/bench/industrial/tseitin/tseitin_n48_s101.cnf",
+      "sha256": "5b2c8c3ad804c75fc05451839088c56430fe1ff78be1cbe5563d4fbc720912b0",
+      "size_bytes": 2453,
+      "variables": 72
+    },
+    {
+      "clauses": 192,
+      "expected": "sat",
+      "kind": "tseitin",
+      "name": "tseitin_n48_s102",
+      "parameters": {
+        "charge_ones": 2,
+        "edges": 72,
+        "seed": 102
+      },
+      "path": "examples/bench/industrial/tseitin/tseitin_n48_s102.cnf",
+      "sha256": "319cfc073c6f9055fbce1a380cd7ba6407461dbebba3dcea6de6ae113d31adb0",
+      "size_bytes": 2453,
+      "variables": 72
+    },
+    {
+      "clauses": 192,
+      "expected": "sat",
+      "kind": "tseitin",
+      "name": "tseitin_n48_s103",
+      "parameters": {
+        "charge_ones": 36,
+        "edges": 72,
+        "seed": 103
+      },
+      "path": "examples/bench/industrial/tseitin/tseitin_n48_s103.cnf",
+      "sha256": "334621390ea281c9dfb8d3f230d0e5a397d6f052515b1df176e8e25332811d5a",
+      "size_bytes": 2453,
+      "variables": 72
+    },
+    {
+      "clauses": 192,
+      "expected": "sat",
+      "kind": "tseitin",
+      "name": "tseitin_n48_s104",
+      "parameters": {
+        "charge_ones": 14,
+        "edges": 72,
+        "seed": 104
+      },
+      "path": "examples/bench/industrial/tseitin/tseitin_n48_s104.cnf",
+      "sha256": "b1a102a391a509371915aafb0d0c9cb922ef87b9c11ca074be84b9e352669748",
+      "size_bytes": 2453,
+      "variables": 72
+    },
+    {
+      "clauses": 192,
+      "expected": "unsat",
+      "kind": "tseitin",
+      "name": "tseitin_n48_s2",
+      "parameters": {
+        "charge_ones": 13,
+        "edges": 72,
+        "seed": 2
+      },
+      "path": "examples/bench/industrial/tseitin/tseitin_n48_s2.cnf",
+      "sha256": "292632a34ddd31eb24c6c453fb32b2a44b9ab00626a7f6a88121637475ce00ac",
+      "size_bytes": 2453,
+      "variables": 72
+    },
+    {
+      "clauses": 192,
+      "expected": "unsat",
+      "kind": "tseitin",
+      "name": "tseitin_n48_s3",
+      "parameters": {
+        "charge_ones": 5,
+        "edges": 72,
+        "seed": 3
+      },
+      "path": "examples/bench/industrial/tseitin/tseitin_n48_s3.cnf",
+      "sha256": "1f9ae99d26cb61044bae577d1678897354031ee56eeee6650745e566196e7ba0",
+      "size_bytes": 2453,
+      "variables": 72
+    },
+    {
+      "clauses": 192,
+      "expected": "unsat",
+      "kind": "tseitin",
+      "name": "tseitin_n48_s4",
+      "parameters": {
+        "charge_ones": 15,
+        "edges": 72,
+        "seed": 4
+      },
+      "path": "examples/bench/industrial/tseitin/tseitin_n48_s4.cnf",
+      "sha256": "ea7df95c1e12b9bbf977e6f29056bcb228a43d43ed6ab0f8d7919faaacb5b275",
+      "size_bytes": 2453,
+      "variables": 72
+    }
+  ],
+  "notes": "Deterministic local benchmark set; no public competition instances. Regenerate with: python -I -B scripts/gen_instances.py",
+  "schema": 1
+}

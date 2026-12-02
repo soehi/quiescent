@@ -5,7 +5,8 @@ test "DRUP ends with the empty clause only when UNSAT" {
   let emit : (String) -> Unit raise = line => lines.push(line)
   let (result, stats) = @src.solve_with_drup(unsat, emit~)
   assert_true(result is @src.Unsat)
-  assert_true(stats.learnt_clauses > 0)
+  // 预处理可能仅靠根层单元传播判定 UNSAT，此时不产生学习子句。
+  assert_true(stats.conflicts >= 1)
   assert_true(lines.last() == Some("0\n"))
   lines.clear()
   let (result, _) = @src.solve_with_drup(unsat, emit~, budget=0)

@@ -89,10 +89,34 @@ jobs:
           check 1 "$cli" solve --json --budget 0 examples/bench/php_7_6.cnf > _build/unknown.json
           python -c 'import json; d = json.load(open("_build/unknown.json", encoding="utf-8")); assert d["result"] == "unknown" and d["reason"]'
           check 2 "$cli" solve --json --drup examples/formula.cnf
+          check 2 "$cli" solve --bounded-preprocess --drup examples/formula.cnf
+          check 10 "$cli" solve --bounded-preprocess --json examples/formula_sat.cnf > _build/bounded-sat.json
+          python -c 'import json; d = json.load(open("_build/bounded-sat.json", encoding="utf-8")); assert d["result"] == "sat" and d["model"] and "eliminated_variables" in d["stats"]'
           check 20 "$cli" solve --drup examples/bench/php_7_6.cnf > _build/php_7_6.drup
           python scripts/check_drup.py examples/bench/php_7_6.cnf _build/php_7_6.drup
+          # 添加独立单位变量，覆盖根层化简、冲突学习和证书删除同时出现。
+          python -c 'from pathlib import Path; s = Path("examples/bench/industrial/php/php_8_7.cnf").read_text(encoding="utf-8"); a = s.splitlines(); i = next(i for i, line in enumerate(a) if line.startswith("p cnf ")); _, _, v, c = a[i].split(); a[i] = f"p cnf {int(v)+1} {int(c)+1}"; a.append(f"{int(v)+1} 0"); Path("_build/php_8_7_unit.cnf").write_text("\n".join(a)+"\n", encoding="utf-8")'
+          check 20 "$cli" solve --drup --max-learnts 100 _build/php_8_7_unit.cnf > _build/php_8_7_unit.drup
+          grep -q '^d ' _build/php_8_7_unit.drup
+          python scripts/check_drup.py _build/php_8_7_unit.cnf _build/php_8_7_unit.drup
           printf '0\n' > _build/invalid.drup
           check 1 python scripts/check_drup.py examples/formula_sat.cnf _build/invalid.drup
+
+      - name: Verify DRAT with independent checker
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python -m pip install --quiet 'dratify==0.1.11'
+          python - <<'PY'
+          import dratify
+          cnf = dratify.parse_dimacs_file("examples/bench/php_7_6.cnf")
+          with open("_build/php_7_6.drup", encoding="utf-8") as handle:
+              proof = handle.read()
+          result = dratify.check_proof(cnf, proof)
+          assert result.ok, result
+          assert result.reached_empty, result
+          print("dratify: certificate verified")
+          PY
 
       - name: Reproducible benchmark smoke
         run: python scripts/bench_solver.py --runs 3

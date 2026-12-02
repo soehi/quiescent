@@ -266,7 +266,9 @@ fn pigeonhole(pigeons : Int32, holes : Int32) -> Array[@src.Clause] {
 
 ///|
 test "learnt database deletion preserves UNSAT correctness" {
-  let clauses = pigeonhole(7, 6)
+  // PHP(8,7) 在 50k 预算内会触发多次学习库精简；PHP(7,6) 在引入 LBD 重启后
+  // 可能在精简阈值前结束，无法覆盖删除路径。
+  let clauses = pigeonhole(8, 7)
   let (result, stats, _) = @src.solve(clauses, budget=50_000)
   assert_true(result is @src.Unsat)
   assert_true(stats.deleted_clauses > 0)

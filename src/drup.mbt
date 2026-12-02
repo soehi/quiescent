@@ -40,8 +40,9 @@ fn ProofOutput::delete(
   self : ProofOutput,
   literals : Array[Literal],
 ) -> Unit raise {
-  if self is Drup(emit) {
-    emit(drup_line(literals, true))
+  match self {
+    Drup(emit) => emit(drup_line(literals, true))
+    NoProof | Trace(_) => ()
   }
 }
 
@@ -63,6 +64,7 @@ pub fn solve_with_drup(
   emit~ : (String) -> Unit raise,
   budget~ : Int32 = 100_000,
   deadline~ : Deadline? = None,
+  max_learnts~ : Int32 = 20_000,
 ) -> (SolveResult, Statistics) raise {
   let (result, stats, _) = solve_core(
     clauses,
@@ -70,6 +72,7 @@ pub fn solve_with_drup(
     budget,
     Drup(emit),
     deadline~,
+    max_learnts~,
   )
   (result, stats)
 }

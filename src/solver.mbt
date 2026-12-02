@@ -367,11 +367,14 @@ fn analyze(
       }
     }
   }
+  learnt[0] = negate_lit(literal_from_code(p_code))
+  // ccmin_mode=2：此时 seen 仍标记着学习子句中的低层文字，先做递归最小化，
+  // 再统一清理 seen；最小化后重新计算回溯层。
+  minimize_learnt(learnt, clauses, levels, reasons, seen)
   for v in to_clear {
     seen[v] = false
   }
 
-  learnt[0] = negate_lit(literal_from_code(p_code))
   let mut backtrack_level = 0
   if learnt.length() > 1 {
     let mut max_index = 1
@@ -506,7 +509,120 @@ fn clause_lbd(
 }
 
 ///|
+/// MiniSat `litRedundant`：判断 `lit` 是否可由当前学习子句中其余已 seen 的
+/// 文字通过蕴含图完全解释。成功返回 true；失败时回退本次新增的 seen 标记。
+/// 使用显式栈而非递归，遍历顺序由原因子句的当前文字顺序决定，保持确定性。
+fn lit_redundant(
+  lit : Literal,
+  clauses : Array[Clause],
+  levels : Array[Int32],
+  reasons : Array[Int32],
+  seen : Array[Bool],
+  abstract_levels : Int32,
+  stack : Array[Literal],
+  to_clear : Array[Int32],
+) -> Bool {
+  let top = to_clear.length()
+  while stack.length() > 0 {
+    ignore(stack.pop())
+  }
+  stack.push(lit)
+  while stack.length() > 0 {
+    let p = stack.pop().unwrap()
+    let reason = reasons[p.variable - 1]
+    if reason < 0 {
+      // 决策文字无法被蕴含图解释。
+      let mut j = top
+      while j < to_clear.length() {
+        seen[to_clear[j]] = false
+        j += 1
+      }
+      to_clear.truncate(top)
+      return false
+    }
+    for q in clauses[reason].literals {
+      // 原因子句中被传播文字的位置由 watch 顺序决定，按变量跳过而非按下标。
+      if q.variable == p.variable {
+        continue
+      }
+      let v = q.variable - 1
+      if seen[v] || levels[v] == 0 {
+        continue
+      }
+      let q_reason = reasons[v]
+      if q_reason >= 0 && (abstract_levels & (1 << (levels[v] & 31))) != 0 {
+        seen[v] = true
+        stack.push(q)
+        to_clear.push(v)
+      } else {
+        let mut j = top
+        while j < to_clear.length() {
+          seen[to_clear[j]] = false
+          j += 1
+        }
+        to_clear.truncate(top)
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
+/// 递归子句最小化（MiniSat ccmin_mode=2）：删除可被学习子句其余文字蕴含的
+/// 文字。调用时 `seen` 必须仍标记着分析阶段收集的低层学习文字。
+/// 只读取 levels/reasons/trail 派生的状态，不引入墙钟或随机性。
+fn minimize_learnt(
+  learnt : Array[Literal],
+  clauses : Array[Clause],
+  levels : Array[Int32],
+  reasons : Array[Int32],
+  seen : Array[Bool],
+) -> Unit {
+  let size = learnt.length()
+  if size <= 1 {
+    return
+  }
+  // 抽象层集合：原因链只可能落在学习文字已覆盖的决策层上。
+  let mut abstract_levels : Int32 = 0
+  let mut i = 1
+  while i < size {
+    abstract_levels = abstract_levels |
+      (1 << (levels[learnt[i].variable - 1] & 31))
+    i += 1
+  }
+  let stack : Array[Literal] = []
+  let to_clear : Array[Int32] = []
+  let mut write = 1
+  i = 1
+  while i < size {
+    let lit = learnt[i]
+    let reason = reasons[lit.variable - 1]
+    let redundant = reason >= 0 &&
+      lit_redundant(
+        lit, clauses, levels, reasons, seen, abstract_levels, stack, to_clear,
+      )
+    if !redundant {
+      learnt[write] = lit
+      write += 1
+    }
+    i += 1
+  }
+  let mut j = 0
+  while j < to_clear.length() {
+    seen[to_clear[j]] = false
+    j += 1
+  }
+  while learnt.length() > write {
+    ignore(learnt.pop())
+  }
+}
+
+///|
 /// 在重启后的根层精简学习库，保留原顺序并重映射 watch 与赋值原因。
+/// 第一轮沿用 LBD > 4 的长句删除策略；若给定非负 `limit`，第二轮按 LBD 从高到低
+/// 继续删除可删子句直到存活条数不超过上限。单元、二值、原始子句、仍被原因链
+/// 引用的 locked 子句与 `protect` 指定的刚学到的子句始终保留。
 fn reduce_learnts(
   clauses : Array[Clause],
   lbds : Array[Int32],
@@ -515,22 +631,55 @@ fn reduce_learnts(
   first_learnt : Int32,
   protect : Int32,
   proof : ProofOutput,
+  limit~ : Int32 = -1,
+  between_calls~ : Bool = false,
 ) -> Int32 raise {
   let old_count = clauses.length()
   let remap = Array::make(old_count - first_learnt, -1)
+  // 跨调用时根层赋值的原因仍指向学习子句，删除前必须保护并重映射。
   for reason in reasons {
     if reason >= first_learnt {
-      // 暂用非负值记录仍被原因链引用的子句。
       remap[reason - first_learnt] = reason
+    }
+  }
+  let deleted = Array::make(old_count - first_learnt, false)
+  let candidates : Array[Int32] = []
+  let mut live = 0
+  for ci in first_learnt..<old_count {
+    let clause = clauses[ci]
+    if !clause.learnt {
+      continue
+    }
+    live += 1
+    if ci != protect &&
+      clause.literals.length() > 2 &&
+      remap[ci - first_learnt] == -1 {
+      if !between_calls && lbds[ci] > 4 {
+        deleted[ci - first_learnt] = true
+        live -= 1
+      } else if limit >= 0 {
+        candidates.push(ci)
+      }
+    }
+  }
+  if limit >= 0 && live > limit {
+    // 优先删除高 LBD 子句，同分时删除较早加入的子句。
+    candidates.sort_by(fn(a, b) {
+      if lbds[a] == lbds[b] {
+        a.compare(b)
+      } else {
+        lbds[b].compare(lbds[a])
+      }
+    })
+    let remove_count = (live - limit).min(candidates.length())
+    for index in 0..<remove_count {
+      deleted[candidates[index] - first_learnt] = true
     }
   }
   let mut kept = first_learnt
   for ci in first_learnt..<old_count {
     let clause = clauses[ci]
-    if ci != protect &&
-      clause.literals.length() > 2 &&
-      lbds[ci] > 4 &&
-      remap[ci - first_learnt] == -1 {
+    if deleted[ci - first_learnt] {
       proof.delete(clause.literals)
     } else {
       remap[ci - first_learnt] = kept
@@ -624,6 +773,7 @@ fn solve_internal(
   assumptions : Array[Literal],
   budget : Int32,
   deadline~ : Deadline? = None,
+  max_learnts~ : Int32 = 20_000,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
   let trace : Array[ProofStep] = []
   let (result, stats, core) = solve_core(
@@ -632,6 +782,7 @@ fn solve_internal(
     budget,
     Trace(trace),
     deadline~,
+    max_learnts~,
   )
   (result, stats, trace, core)
 }
@@ -643,12 +794,35 @@ fn solve_core(
   budget : Int32,
   proof : ProofOutput,
   deadline~ : Deadline? = None,
+  max_learnts~ : Int32 = 20_000,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   if budget < 0 {
     raise ParseError("budget 必须为非负数")
   }
-  let (clauses, clauses_max_var) = normalize_clauses(input)
+  let (normalized, clauses_max_var) = normalize_clauses(input)
+  // proof-safe 预处理：根层单元传播固定赋值、删除被满足子句。纯文字消除
+  // 的赋值不是逻辑蕴含，所有路径都保持关闭。预算为 0 表示不启动求解工作，
+  // 跳过预处理以保持 `budget=0` 返回 Unknown 的既有语义。
+  let pre = if budget == 0 {
+    {
+      clauses: normalized,
+      assignments: [],
+      unsat: false,
+      removed_clauses: 0,
+      removed_literals: 0,
+    }
+  } else {
+    preprocess_normalized(normalized, clauses_max_var, deadline~) catch {
+      PpDeadline(reason) => return (Unknown(reason), empty_statistics(), [])
+      error => raise error
+    }
+  }
   let mut max_var = clauses_max_var
+  for lit in pre.assignments {
+    if lit.variable > max_var {
+      max_var = lit.variable
+    }
+  }
   // 假设变量可能不出现在子句中；统一纳入变量空间，并拒绝非法编号。
   for assumption in assumptions {
     if assumption.variable < 1 {
@@ -659,13 +833,24 @@ fn solve_core(
     }
   }
   let mut stats : Statistics = {
-    decisions: 0,
-    propagations: 0,
-    conflicts: 0,
-    restarts: 0,
-    learnt_clauses: 0,
-    deleted_clauses: 0,
-    peak_learnt_clauses: 0,
+    ..empty_statistics(),
+    preprocessed_clauses: pre.removed_clauses,
+    preprocessed_literals: pre.removed_literals,
+  }
+  let clauses = pre.clauses
+  if pre.unsat {
+    // 输入本身含空子句时不计冲突；单元传播导出的矛盾计一次。
+    let mut empty_input = false
+    for clause in normalized {
+      if clause.literals.is_empty() {
+        empty_input = true
+      }
+    }
+    if !empty_input {
+      stats = { ..stats, conflicts: 1, }
+    }
+    proof.unsat()
+    return (Unsat, stats, [])
   }
   for clause in clauses {
     if clause.literals.is_empty() {
@@ -674,29 +859,14 @@ fn solve_core(
     }
   }
 
-  let first_learnt = clauses.length()
-  let lbds = Array::make(first_learnt, 0)
-  let lbd_mark = Array::makei(max_var + 1, fn(_) { 0 })
-  let mut lbd_stamp : Int32 = 1
-  let assign = Array::makei(max_var, fn(_) { -1 })
-  let levels = Array::makei(max_var, fn(_) { 0 })
-  let reasons = Array::makei(max_var, fn(_) { -1 })
-  let seen = Array::makei(max_var, fn(_) { false })
-  let activity = Array::makei(max_var, fn(_) { 0.0 })
-  let saved = Array::makei(max_var, fn(_) { false })
-  let watches : @hashmap.HashMap[Int32, Array[Int32]] = @hashmap.HashMap([])
-  let trail : Array[Int32] = []
-  // 根 unit 先入 trail；每次完成根层传播，都更新不可回溯的前缀。
-  let boundaries : Array[Int32] = [0]
-  let qhead = @ref.Ref(0)
-  let mut decision_level = 0
-  let mut variable_inc = 1.0
-  let mut restart_index : Int32 = 1
-  let mut next_restart : Int32 = 100
-  let mut next_cleanup : Int32 = 500
-  // 墙钟检查按冲突数和决策数节流，避免每次循环都读取时钟。
-  let mut next_deadline_check : Int32 = 1
-  let mut next_decision_check : Int32 = 4096
+  let state = SearchState::new(clauses, max_var)
+  let { assign, levels, reasons, watches, trail, qhead, .. } = state
+  // 预处理赋值是原公式的逻辑推论，可直接加入根层 trail。
+  for lit in pre.assignments {
+    assign[lit.variable - 1] = if lit.negated { 0 } else { 1 }
+    trail.push(lit_code(lit))
+  }
+  qhead.val = trail.length()
 
   let mut clause_index = 0
   for clause in clauses {
@@ -721,24 +891,282 @@ fn solve_core(
     }
     clause_index += 1
   }
-  // 先完成根层传播，再固定根边界；否则回溯到 0 会删除根层蕴含赋值。
+  state.search(
+    input,
+    assumptions,
+    budget,
+    proof,
+    stats,
+    deadline~,
+    max_learnts~,
+    model_max=max_var,
+  )
+}
+
+///|
+fn solve_bounded(
+  input : Array[Clause],
+  budget : Int32,
+  deadline~ : Deadline?,
+  max_learnts~ : Int32,
+) -> (SolveResult, Statistics) raise {
+  let (normalized, max_var) = normalize_clauses(input)
+  // 显式空子句无需启动预处理，已构成 UNSAT 结论。
+  for clause in normalized {
+    if clause.literals.is_empty() {
+      return (Unsat, empty_statistics())
+    }
+  }
+  let reduced = preprocess_bounded_normalized(normalized, max_var, deadline~) catch {
+    PpDeadline(reason) => return (Unknown(reason), empty_statistics())
+    error => raise error
+  }
+  let stats = {
+    ..empty_statistics(),
+    preprocessed_clauses: reduced.removed_clauses,
+    preprocessed_literals: reduced.removed_literals,
+    eliminated_variables: reduced.eliminations.length(),
+  }
+  if reduced.unsat {
+    return (Unsat, { ..stats, conflicts: 1, })
+  }
+  if deadline_reason(deadline) is Some(reason) {
+    return (Unknown(reason), stats)
+  }
+  let (result, search_stats, _) = solve_core(
+    reduced.clauses,
+    [],
+    budget,
+    NoProof,
+    deadline~,
+    max_learnts~,
+  )
+  let stats = combine_statistics(stats, search_stats)
+  match result {
+    Sat(partial) => {
+      let model = reconstruct_preprocessed_model(reduced, partial)
+      validate_model(input, model)
+      (Sat(model), stats)
+    }
+    _ => (result, stats)
+  }
+}
+
+///|
+/// 会话之间保留根层传播状态、学习子句、watch 和变量选择状态。
+priv struct SearchState {
+  mut clauses : Array[Clause]
+  mut lbds : Array[Int32]
+  mut first_learnt : Int32
+  mut original_count : Int32
+  mut live_learnts : Int32
+  assign : Array[Int32]
+  levels : Array[Int32]
+  reasons : Array[Int32]
+  activity : Array[Double]
+  saved : Array[Bool]
+  watches : @hashmap.HashMap[Int32, Array[Int32]]
+  trail : Array[Int32]
+  qhead : @ref.Ref[Int32]
+  order : VarHeap
+  inactive : Array[Int32]
+  mut active_limit : Int32
+  mut root_length : Int32
+  mut variable_inc : Double
+}
+
+///|
+fn SearchState::new(clauses : Array[Clause], max_var : Int32) -> SearchState {
+  let state : SearchState = {
+    clauses,
+    lbds: Array::make(clauses.length(), 0),
+    first_learnt: clauses.length(),
+    original_count: clauses.length(),
+    live_learnts: 0,
+    assign: [],
+    levels: [],
+    reasons: [],
+    activity: [],
+    saved: [],
+    watches: @hashmap.HashMap([]),
+    trail: [],
+    qhead: @ref.Ref(0),
+    order: var_heap_new(0),
+    inactive: [],
+    active_limit: max_var,
+    root_length: 0,
+    variable_inc: 1.0,
+  }
+  state.grow(max_var)
+  state
+}
+
+///|
+/// 追加原句前把学习子句整体右移，保持 `[0, first_learnt)` 全是原句。
+/// 返回新原句区的起始下标；watch 与原因链同步平移。
+fn SearchState::reserve_originals(self : SearchState, count : Int32) -> Int32 {
+  let start = self.original_count
+  if count == 0 {
+    return start
+  }
+  let old_len = self.clauses.length()
+  let new_len = old_len + count
+  let clauses : Array[Clause] = Array::make(new_len, {
+    literals: [],
+    learnt: false,
+  })
+  let lbds = Array::make(new_len, 0)
+  for i in 0..<start {
+    clauses[i] = self.clauses[i]
+    lbds[i] = self.lbds[i]
+  }
+  for i in start..<old_len {
+    clauses[i + count] = self.clauses[i]
+    lbds[i + count] = self.lbds[i]
+  }
+  for list in self.watches.values() {
+    for i in 0..<list.length() {
+      if list[i] >= start {
+        list[i] += count
+      }
+    }
+  }
+  for i in 0..<self.reasons.length() {
+    if self.reasons[i] >= start {
+      self.reasons[i] += count
+    }
+  }
+  self.clauses = clauses
+  self.lbds = lbds
+  self.original_count = start + count
+  self.first_learnt = self.original_count
+  start
+}
+
+///|
+fn SearchState::grow(self : SearchState, max_var : Int32) -> Unit {
+  for index in self.assign.length()..<max_var {
+    self.assign.push(-1)
+    self.levels.push(0)
+    self.reasons.push(-1)
+    self.activity.push(0.0)
+    self.saved.push(false)
+    self.order.position.push(-1)
+    self.order.present.push(false)
+    var_heap_insert(self.activity, self.order, index + 1)
+  }
+}
+
+///|
+fn SearchState::activate(self : SearchState, max_var : Int32) -> Unit {
+  self.grow(max_var)
+  if max_var > self.active_limit {
+    let mut write = 0
+    for v in self.inactive {
+      if v <= max_var {
+        var_heap_insert(self.activity, self.order, v)
+      } else {
+        self.inactive[write] = v
+        write += 1
+      }
+    }
+    self.inactive.truncate(write)
+  }
+  self.active_limit = max_var
+}
+
+///|
+fn SearchState::cancel_to_root(self : SearchState) -> Unit {
+  cancel_until(
+    self.root_length,
+    self.trail,
+    self.levels,
+    self.reasons,
+    self.assign,
+    self.saved,
+    self.qhead,
+    self.activity,
+    self.order,
+  )
+}
+
+///|
+fn SearchState::reduce(
+  self : SearchState,
+  protect : Int32,
+  proof : ProofOutput,
+  limit : Int32,
+  between_calls~ : Bool = false,
+) -> Int32 raise {
+  let removed = reduce_learnts(
+    self.clauses,
+    self.lbds,
+    self.watches,
+    self.reasons,
+    self.first_learnt,
+    protect,
+    proof,
+    limit~,
+    between_calls~,
+  )
+  self.live_learnts -= removed
+  removed
+}
+
+///|
+fn SearchState::search(
+  self : SearchState,
+  input : Array[Clause],
+  assumptions : Array[Literal],
+  budget : Int32,
+  proof : ProofOutput,
+  initial_stats : Statistics,
+  deadline~ : Deadline?,
+  max_learnts~ : Int32,
+  model_max~ : Int32,
+) -> (SolveResult, Statistics, Array[Literal]) raise {
+  let {
+    clauses,
+    assign,
+    levels,
+    reasons,
+    activity,
+    saved,
+    watches,
+    trail,
+    qhead,
+    order,
+    ..
+  } = self
+  let max_var = assign.length()
+  let mut stats = { ..initial_stats, peak_learnt_clauses: self.live_learnts, }
+  let seen = Array::make(max_var, false)
+  let lbd_mark = Array::make(max_var + 1, 0)
+  let mut lbd_stamp = 1
+  let boundaries = [0]
+  let mut decision_level = 0
+  let mut restart_index = 1
+  let mut next_restart = 100
+  let mut next_cleanup = 500
+  // Glucose 风格动态重启使用最近 50 条学习子句的 LBD。
+  let lbd_window = Array::make(50, 0)
+  let mut lbd_window_pos = 0
+  let mut lbd_window_count = 0
+  let mut lbd_window_sum = 0
+  let mut lbd_total = 0L
+  let mut next_deadline_check = 1
+  let mut next_decision_check = 4096
+
   let root_conflict = propagate(
     watches, clauses, assign, levels, reasons, trail, qhead, 0,
   )
   stats = { ..stats, propagations: stats.propagations + 1, }
+  boundaries[0] = trail.length()
+  self.root_length = boundaries[0]
   if root_conflict is Some(_) {
     stats = { ..stats, conflicts: stats.conflicts + 1, }
     proof.unsat()
     return (Unsat, stats, [])
-  }
-  boundaries[0] = trail.length()
-
-  // 搜索开始前把所有变量放入 VSIDS 堆。全零活动度时堆序等价于按编号升序。
-  let order = var_heap_new(max_var)
-  let mut seed_var : Int32 = 1
-  while seed_var <= max_var {
-    var_heap_insert(activity, order, seed_var)
-    seed_var += 1
   }
 
   // 每个循环处理一轮传播/冲突/决策；SearchStep 使非终止循环的返回类型明确。
@@ -751,6 +1179,7 @@ fn solve_core(
     // 根层学习子句可能推出更多永久赋值。进入下一决策层前更新边界。
     if decision_level == 0 {
       boundaries[0] = trail.length()
+      self.root_length = boundaries[0]
     }
     let step : SearchStep = match conflict {
       Some(ci) => {
@@ -772,20 +1201,42 @@ fn solve_core(
           }
         }
         let (learnt, backtrack_level) = analyze(
-          ci, clauses, levels, reasons, trail, seen, activity, order, variable_inc,
+          ci,
+          clauses,
+          levels,
+          reasons,
+          trail,
+          seen,
+          activity,
+          order,
+          self.variable_inc,
           decision_level,
         )
         // LBD 必须在回溯清空 levels 之前计算。
         let new_lbd = clause_lbd(learnt, levels, lbd_mark, lbd_stamp)
         lbd_stamp += 1
-        variable_inc /= 0.95
-        if variable_inc > 1.0e100 {
+        // 滑动窗口只统计学习子句的 LBD；窗口满后逐条比较近期与全局均值。
+        lbd_total += new_lbd.to_int64()
+        lbd_window_sum += new_lbd
+        if lbd_window_count == 50 {
+          lbd_window_sum -= lbd_window[lbd_window_pos]
+        }
+        lbd_window[lbd_window_pos] = new_lbd
+        lbd_window_pos += 1
+        if lbd_window_pos == 50 {
+          lbd_window_pos = 0
+        }
+        if lbd_window_count < 50 {
+          lbd_window_count += 1
+        }
+        self.variable_inc /= 0.95
+        if self.variable_inc > 1.0e100 {
           let mut i = 0
           while i < max_var {
             activity[i] *= 1.0e-100
             i += 1
           }
-          variable_inc *= 1.0e-100
+          self.variable_inc *= 1.0e-100
         }
         // 目标层的赋值必须保留，撤销从下一层的起点开始。
         cancel_until(
@@ -807,17 +1258,13 @@ fn solve_core(
         decision_level = backtrack_level
         let new_index = clauses.length()
         clauses.push({ literals: learnt, learnt: true, })
-        lbds.push(new_lbd)
+        self.lbds.push(new_lbd)
+        self.live_learnts += 1
         proof.learn(learnt)
-        let live_learnt = clauses.length() - first_learnt
         stats = {
           ..stats,
           learnt_clauses: stats.learnt_clauses + 1,
-          peak_learnt_clauses: if live_learnt > stats.peak_learnt_clauses {
-            live_learnt
-          } else {
-            stats.peak_learnt_clauses
-          },
+          peak_learnt_clauses: stats.peak_learnt_clauses.max(self.live_learnts),
         }
         if learnt.length() > 1 {
           add_watch(watches, negate_lit(learnt[0]), new_index)
@@ -827,7 +1274,14 @@ fn solve_core(
         enqueue_learnt(
           learnt, assign, levels, reasons, trail, decision_level, new_index,
         )
-        if stats.conflicts >= next_restart && decision_level > 0 {
+        let luby_restart = stats.conflicts >= next_restart
+        let lbd_restart = decision_level > 0 &&
+          stats.conflicts >= 100 &&
+          lbd_window_count == 50 &&
+          // 近期均值 * 0.7 > 全局均值，等价于下面的整数交叉相乘。
+          7L * lbd_window_sum.to_int64() * stats.learnt_clauses.to_int64() >
+          500L * lbd_total
+        if decision_level > 0 && (luby_restart || lbd_restart) {
           cancel_until(
             boundaries[0],
             trail,
@@ -844,20 +1298,33 @@ fn solve_core(
           }
           decision_level = 0
           stats = { ..stats, restarts: stats.restarts + 1, }
+          if lbd_restart {
+            // Glucose 触发后清空窗口，避免旧样本在重启后继续推高均值。
+            lbd_window_count = 0
+            lbd_window_pos = 0
+            lbd_window_sum = 0
+          }
+          // 任意重启都把 Luby 截止点上推，确保 Glucose 提前重启后不会被旧的
+          // Luby 截止点立即重复触发。
           restart_index += 1
           next_restart = stats.conflicts + 100 * luby(2, restart_index)
-          // 学习库精简只在 restart 时触发，每 500 次冲突最多一次。
-          // 根层仍被引用为原因的子句（locked）与当前新学子句受保护。
-          if stats.conflicts >= next_cleanup {
-            let removed = reduce_learnts(
-              clauses, lbds, watches, reasons, first_learnt, new_index, proof,
-            )
+          // 学习库精简只在 restart 时触发：例行精简每 500 次冲突最多一次，
+          // 存活条数超过 max_learnts 时无条件触发。根层仍被引用为原因的子句
+          // （locked）与当前新学子句受保护。
+          if stats.conflicts >= next_cleanup ||
+            (max_learnts >= 0 && self.live_learnts > max_learnts) {
+            let removed = self.reduce(new_index, proof, max_learnts)
             stats = {
               ..stats,
               deleted_clauses: stats.deleted_clauses + removed,
             }
             next_cleanup = stats.conflicts + 500
           }
+        } else if max_learnts >= 0 &&
+          decision_level == 0 &&
+          self.live_learnts > max_learnts {
+          let removed = self.reduce(new_index, proof, max_learnts)
+          stats = { ..stats, deleted_clauses: stats.deleted_clauses + removed, }
         }
         Continue
       }
@@ -885,9 +1352,7 @@ fn solve_core(
               seen,
               boundaries[0],
             )
-            if proof is Trace(steps) {
-              steps.push(Final)
-            }
+            proof.unsat()
             return (Unsat, stats, core)
           }
           // 假设已经为真时建立空决策层，保持“假设下标 = 决策层”的对应关系。
@@ -899,7 +1364,9 @@ fn solve_core(
           while choosing {
             match var_heap_pop(activity, order) {
               Some(v) =>
-                if assign[v - 1] == -1 {
+                if v > model_max {
+                  self.inactive.push(v)
+                } else if assign[v - 1] == -1 {
                   chosen = v
                   break
                 }
@@ -909,7 +1376,7 @@ fn solve_core(
           if chosen == 0 {
             let model : Array[Literal] = []
             let mut i = 0
-            while i < max_var {
+            while i < model_max {
               model.push(
                 if assign[i] == 1 {
                   literal(i + 1)

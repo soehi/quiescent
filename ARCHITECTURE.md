@@ -1,17 +1,19 @@
 # quiescent 架构说明
 
-本文描述 `soehi/quiescent 0.2.0` 的分层、核心数据结构、搜索流程与确定性来源。项目是顺序 CDCL 求解器，定位为教学/研究工具，不是工业级 SAT 求解器。
+本文描述 `soehi/quiescent 0.4.0` 的分层、核心数据结构、搜索流程与确定性来源。项目是顺序 CDCL 求解器，定位为教学/研究工具，不是工业级 SAT 求解器。
 
 ## 1. 分层
 
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
 | 公共类型 | `src/types.mbt` | `Literal`、`Clause`、`Statistics`、`SolveResult`、`ProofStep`、公开 API |
-| CDCL 内核 | `src/solver.mbt` | 归一化、watched literals、传播、first-UIP、VSIDS 堆、重启、学习库精简、假设求解 |
+| CDCL 内核 | `src/solver.mbt` | 归一化、watched literals、传播、first-UIP、递归子句最小化、VSIDS 堆、Luby + LBD 窗口重启、学习库精简与条数目标、假设求解、可复用 `SearchState` |
+| 预处理 | `src/preprocess.mbt` | 线性根层单元传播、纯文字消除（默认关闭）、有界 SSR / BVE 与模型重建、化简统计 |
 | 墙钟上限 | `src/deadline.mbt` | 基于标准库单调时钟的 `Deadline` 与超时诊断 |
 | DIMACS | `src/dimacs.mbt` | 带行列/偏移诊断的 CNF 解析与序列化 |
 | CNF 构建器 | `src/cnf.mbt` | 顺序分配变量、收集子句 |
 | 组合编码 | `src/puzzles.mbt` | 9×9 数独与 N 皇后到 CNF |
+| 增量求解 | `src/incremental.mbt` | `Solver`：追加子句、多次求解；跨调用保留根层 trail、watch、学习子句、VSIDS 活动度与相位 |
 | CLI | `cmd/main/main.mbt` | `solve`、`sudoku`、`queens`、`encode`，退出码 10/20 |
 | 测试 | `src/*_test.mbt` | 黑盒、白盒、随机差分与边界输入 |
 
@@ -19,9 +21,10 @@
 
 - `solve(clauses, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep])`
 - `solve_with_assumptions(clauses, assumptions, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
-- `solve_without_proof(clauses, budget~, deadline~)` → `(SolveResult, Statistics)`
+- `solve_without_proof(clauses, budget~, deadline~, max_learnts~, bounded_preprocess~)` → `(SolveResult, Statistics)`
 - `solve_with_deadline(clauses, deadline_ms~, budget~)` → `(SolveResult, Statistics)`
 - `solve_with_drup(clauses, emit~, budget~, deadline~)` → `(SolveResult, Statistics)`
+- `Solver::new(max_learnts~)` 与 `Solver::solve(assumptions~, budget~, deadline~)` → 增量求解；`add_clause` 累积公式，搜索状态跨调用复用，见 `docs/INTEGRATION.md` 5.1
 - `make_deadline(milliseconds~)` → `Deadline`
 - `satisfies(clauses, model)` → `Bool`，独立复核 SAT 模型
 - `solve_with_minimal_core(clauses, assumptions, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
@@ -61,6 +64,8 @@
 watch 数组的顺序由子句加入顺序与传播时的移动顺序决定，不使用哈希迭代顺序。
 
 ## 4. 搜索主循环
+
+进入主循环前，`solve_core` 先对归一化后的子句做 proof-safe 预处理（`src/preprocess.mbt`）：根层单元传播到不动点，固定赋值写入 trail 的不可回溯前缀，被满足子句删除；纯文字消除默认关闭。预处理直接导出矛盾时不进入搜索，计一次冲突。
 
 每轮：
 
@@ -112,7 +117,9 @@ better(a, b) = activity[a] > activity[b]
 
 ## 7. 重启、phase saving 与学习库
 
+- **子句最小化**：冲突分析得到 first-UIP 学习子句后，按 MiniSat `ccmin_mode=2` 对其余文字做递归冗余检查（`lit_redundant`，抽象层位掩码剪枝），删除被其他学习文字蕴含的文字，再重算回溯层。
 - **Luby 重启**：`next_restart = conflicts + 100 * luby(2, restart_index)`；restart 撤销到根层，`decision_level = 0`，并截断 `boundaries`。
+- **LBD 窗口重启**：维护最近 50 条学习子句的 LBD 滑动窗口与全局 LBD 总量，窗口满后用整数交叉相乘比较 `近期均值 * 0.7` 与全局均值，超过则提前重启并清空窗口；Luby 序列仍作为强制重启的兜底上界。全部输入为整数统计，不读取墙钟。
 - **Phase saving**：回溯时记录变量的最后赋值极性，后续决策沿用。
 - **LBD**：学习子句中出现过的不同决策层数量，用戳记数组计算，避免每次清空。
 - **精简策略**：restart 时若 `conflicts >= next_cleanup`（初始 500，之后每次 +500）：
@@ -139,7 +146,7 @@ better(a, b) = activity[a] > activity[b]
 
 1. **变量选择**：VSIDS 堆使用固定总序，无随机或时间种子。
 2. **容器顺序**：子句数组、trail、watch 数组、追溯顺序全部按插入/传播顺序确定；精简时可以任意顺序遍历哈希表中的 watch 列表，每个列表独立更新，保持内部顺序。
-3. **重启与精简**：Luby 序列与冲突计数确定；精简条件、扫描顺序与保留规则确定。
+3. **重启与精简**：Luby 序列、LBD 窗口与冲突计数确定（无墙钟、无浮点）；精简条件、扫描顺序与保留规则确定。
 4. **浮点**：活动度使用 `Double`，累计与缩放顺序固定；同一工具链与目标上可复现。跨平台浮点实现差异可能导致活动度出现极小偏差，因此不承诺跨平台逐位一致。
 5. **随机测试**：随机公式与假设使用固定线性同余种子，不使用系统时间。
 
@@ -150,14 +157,16 @@ better(a, b) = activity[a] > activity[b]
 - 输入归一化：去重、丢弃重言式、拒绝非法变量。
 - SAT 模型在返回前由 `validate_model` 重新检查全部输入子句。
 - `enqueue_learnt` 断言断言文字在回溯后未赋值，防止重复赋值。
-- 测试覆盖：2 变量全部子集穷举、20,000 个固定种子随机公式对暴力枚举、2,000 个随机假设核心差分、PHP(7,6) 学习库删除回归，以及空/畸形 DIMACS 输入。
-- 学习子句删除不改变可满足性；PHP(7,6) 等 UNSAT 实例在大量删除后仍返回 UNSAT。
+- 测试覆盖：2 变量全部子集穷举、20,000 个固定种子随机公式对暴力枚举、2,000 个随机假设核心差分、PHP(8,7) 学习库删除回归、PHP(6,5) 递归最小化与 DRUP 行回归，以及空/畸形 DIMACS 输入。
+- 学习子句删除不改变可满足性；PHP(8,7) 等 UNSAT 实例在大量删除后仍返回 UNSAT。
+- 增量求解与一次性入口在 30 组随机 3-SAT 与 20 组随机假设上结论一致，SAT 模型额外复核；持久学习库被再次求解复用时结论不变。
 
 ## 11. 边界与不宣称
 
 - 单线程、顺序搜索，不利用多核/GPU。
 - `budget` 是冲突预算；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，不是硬实时保证。
-- 未实现增量求解、并行搜索、预处理与 inprocessing；未测公开工业实例集。CLI 输出进程峰值内存，但只在小型样例上记录。
-- 未实现子句最小化、EMA/glucose 动态重启、inprocessing、增量求解等工业特性。
+- 增量求解（`src/incremental.mbt`）跨调用保留根层传播结果、watch 表、学习子句、VSIDS 活动度与相位，每次调用撤销假设和非根层决策；并行搜索与 inprocessing 未实现；公开实例集评测见 `docs/BENCHMARKS.md` 第 8 节、`docs/PUBLIC-BENCHMARKS.md` 与 `docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md`。
+- 已实现递归子句最小化、LBD 窗口重启、proof-safe 根层预处理、有界 SSR / 变量消去、学习库条数目标；EMA 活动度与常驻 inprocessing 未实现；纯文字消除默认关闭。
+- `max_learnts` 是精简目标而非硬上限：正在作为根层赋值原因的子句会被锁定，实际存活可能短暂超出目标，`peak_learnt_clauses` 报告真实瞬时峰值。
 - `ProofStep` 保留教学轨迹语义。无假设求解可通过 `solve_with_drup` 流式生成 UNSAT 证书，由独立的 RUP 检查器对照原始 CNF 验证。
 - 不声明工业级性能、可扩展性或与商业求解器的对比结论。

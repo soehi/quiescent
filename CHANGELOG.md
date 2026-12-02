@@ -4,6 +4,32 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+- 新增学习库条数目标：所有一次性入口与 `Solver` 增加 `max_learnts~`（默认 20000，负值不限），CLI 增加 `--max-learnts N`；超出时优先删除高 LBD 的可删子句。根层赋值的原因子句、原始子句、单元、二值与刚学到的子句会被锁定，因此它是目标而非硬上限。`peak_learnt_clauses` 改为报告真实瞬时存活峰值（PHP(8,7) 限 100 时实测 2479），不再把精简后的保留数当作峰值。
+- `Solver` 改为跨调用复用搜索状态：保留根层 trail、watch、学习子句、VSIDS 活动度与相位；每次调用结束时撤销假设与非根层决策。追加子句只对新子句做根层检查与传播，`clear_learnts` 重建全部搜索状态。原句区固定在数组前部，追加原句时整体右移学习子句并同步平移 watch 与原因链，保证按 LBD 压缩不会错改原句下标。新增顺序随机差分测试（80 组 6 变量公式、18 步追加/假设/清零）与交错追加回归（25 组、12 轮、限 6 条学习子句）。
+- 新增 proof-safe 根层预处理并接入全部求解入口：线性 occurrence/worklist 单元传播，固定赋值写入根层 trail、删除被满足子句；`Deadline` 每约 1024 个工作单元检查。预处理直接判定 UNSAT 时计一次冲突；`budget=0` 时跳过预处理。
+- 新增有界 self-subsuming resolution 与变量消去（BVE）及 SAT 模型重建：`solve_without_proof(bounded_preprocess=true)` 与 CLI `--bounded-preprocess` 显式开启；不生成证书、不支持假设与增量，与 `--proof` / `--drup` 同用时拒绝。
+- `Statistics` 新增 `preprocessed_clauses`、`preprocessed_literals`、`eliminated_variables`；CLI 统计行与 `--json` 同步输出。
+- 预处理后的 DRUP 证书不补行，由检查器从原公式重现化简；`check_drup.py` 与 `dratify` 在 PHP(7,6)、PHP(8,7)、带单元变体与发生学习库删除的变体上验证通过。CI 增加覆盖根层化简、冲突学习与删除事件的证书用例。
+- 新增 `scripts/fetch_public.py`、`scripts/fetch_industrial.py` 与 `scripts/bench_public.py`：从 SATLIB 下载固定 50 个 DIMACS 实例、按 benchmark-database.de 实例 id 固定 52 个 SAT Competition 工业/应用赛道实例，均缓存到仓库外并按 SHA-256 校验；与 MiniSat22 同机多次对照，输出 PAR-2、冲突、RSS 与统计一致性，报告见 `docs/PUBLIC-BENCHMARKS.md` 与 `docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md`。
+- 新增 `cmd/bench_incremental` 与 `docs/INCREMENTAL-BENCHMARK.md`：同一 release 可执行文件对照持久状态与每轮重建，7 轮 PHP 守卫载荷为 568 vs 2564 冲突、约 10.4 vs 49.0 ms。
+- 新增 `src/preprocess.mbt` 及预处理/增量测试；总计 120 项测试在 native、wasm-gc release、js 三目标通过。
+- 已知工具链问题：`moonc v1.0.0-rc1+3c0520448` 的 core `Array[String][:].join` 在 native release 下对单元素数组崩溃；基准程序改用本地拼接，`moon test --release --target native` 的测试驱动仍会因此以 `0xC0000005` 退出，release CLI 与可执行程序不受影响。
+- 调整 `root propagation detects unsat without search`、`empty clause is unsat`、`DRUP ends with the empty clause only when UNSAT` 等测试以适配预处理短路。
+
+## [0.3.0] - 2026-12-01
+
+- 冲突分析后加入 MiniSat `ccmin_mode=2` 递归子句最小化（`lit_redundant` / `minimize_learnt`）：PHP(7,6) 冲突数从 834 降到 641（-23%），PHP(8,7) 持平；50 个工业实例的结论与总冲突数（175258）与改动前一致，无回归。
+- 重启策略加入 Glucose 风格 LBD 滑动窗口（最近 50 条学习子句，整数交叉相乘、无墙钟），Luby 序列保留为强制兜底。实验中的“每 500 冲突强制根层重启”会使 PHP(8,7) 冲突数从 8497 增至 60192，已移除，精简仍只在自然重启时执行。
+- 回归测试 `learnt database deletion preserves UNSAT correctness` 改用 PHP(8,7)，覆盖学习库精简路径。
+- 新增 `scripts/gen_instances.py` 与 `scripts/bench_matrix.py`：本地确定性生成 50 个工业规模实例（PHP、随机 3-SAT、Tseitin、图着色），矩阵基准校验 SHA-256、DIMACS 头与跨运行统计确定性；实例集位于 `examples/bench/industrial/`，报告见 `docs/BENCHMARKS.md` 第 7 节。
+- 新增 `scripts/bench_compare.py`：同机对照 PySAT 的 MiniSat22 / Glucose3 / CaDiCaL，结论不一致时以非零状态退出；需要 `pip install python-sat`。
+- 用独立 DRAT 检查器 `dratify` 0.1.11 验证 `examples/bench/php_7_6.cnf` 的 UNSAT 证书（`ok=True`、`reached_empty=True`）；本机网络无法获取 `drat-trim` 源码，留待 CI 接入。
+- CI 增加 `dratify` 独立证书验证步骤（Linux job），固定版本 `0.1.11`。
+- 新增 `Solver` 增量求解 API（`add_clause` / `add_literals` / `solve` / `solve_with_proof` / `cumulative_statistics` / `learnt_clause_count` / `clear_learnts` / `reset` / `is_known_unsat`）。学习子句跨调用持久化，条数受 `max_learnts` 限制；根层判定的 UNSAT 会短路后续求解。
+- 新增 `docs/ROADMAP.md`，定义 1.0 判据与 M1–M4 里程碑；增量求解的首个里程碑为 v0.3.0。
+- 增加增量求解与一次性入口的随机差分测试（30 组 3-SAT、20 组假设），验证结论一致与模型复核。
 - 增加 `solve_with_drup` 与 `solve --drup`。UNSAT 证书包含学习子句、删除事件与最终空子句，可通过独立的 Python 检查器复验。
 - 重启精简学习库时原地压缩子句和 watch，重映射赋值原因，释放已删除子句的引用；普通 CLI 求解跳过轨迹记录。
 - 修复非顺序回溯误撤销目标层、根层蕴含未纳入回溯边界，以及 phase saving 极性错误。

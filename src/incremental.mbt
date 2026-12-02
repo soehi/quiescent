@@ -1,0 +1,280 @@
+///|
+/// 增量求解器。跨调用保留根层蕴含、watch 表、学习子句、VSIDS 活动度和相位。
+/// 每轮假设和非根层决策在调用结束时撤销。原公式 UNSAT 后短路到 `reset`。
+pub struct Solver {
+  priv mut clauses : Array[Clause]
+  priv mut state : SearchState
+  priv mut installed : Int32
+  priv mut max_var : Int32
+  priv mut cumulative : Statistics
+  priv mut known_unsat : Bool
+  priv max_learnts : Int32
+  priv mut calls : Int32
+}
+
+///|
+/// `max_learnts` 作为调用之间与搜索中的学习子句精简目标，负数取消限制；
+/// 根层赋值的原因子句会被锁定，存活条数可能短暂超出目标。
+pub fn Solver::new(max_learnts~ : Int32 = 20_000) -> Solver {
+  {
+    clauses: [],
+    state: SearchState::new([], 0),
+    installed: 0,
+    max_var: 0,
+    cumulative: empty_statistics(),
+    known_unsat: false,
+    max_learnts,
+    calls: 0,
+  }
+}
+
+///|
+/// 追加一条原始子句。拒绝 `learnt` 标记与非正变量编号；重言式与重复文字
+/// 留给求解时归一化处理。
+pub fn Solver::add_clause(self : Solver, clause : Clause) -> Unit raise {
+  if clause.learnt {
+    raise ParseError(
+      "add_clause 只接受原始子句；learnt 必须为 false",
+    )
+  }
+  for lit in clause.literals {
+    if lit.variable <= 0 {
+      raise ParseError("变量编号必须为正整数：\{lit.variable}")
+    }
+  }
+  self.clauses.push({ literals: clause.literals.copy(), learnt: false, })
+}
+
+///|
+/// 以文字数组追加一条原始子句的便捷入口。
+pub fn Solver::add_literals(
+  self : Solver,
+  literals : Array[Literal],
+) -> Unit raise {
+  self.add_clause(make_clause(literals))
+}
+
+///|
+fn Solver::run(
+  self : Solver,
+  assumptions : Array[Literal],
+  budget : Int32,
+  deadline : Deadline?,
+  trace : Array[ProofStep]?,
+) -> (SolveResult, Statistics, Array[Literal]) raise {
+  self.calls += 1
+  if budget < 0 {
+    raise ParseError("budget 必须为非负数")
+  }
+  let mut assumption_max = 0
+  for lit in assumptions {
+    if lit.variable < 1 {
+      raise ParseError("假设包含非法变量编号 \{lit.variable}")
+    }
+    assumption_max = assumption_max.max(lit.variable)
+  }
+  let proof = match trace {
+    Some(steps) => Trace(steps)
+    None => NoProof
+  }
+  if self.known_unsat {
+    proof.unsat()
+    return (Unsat, empty_statistics(), [])
+  }
+  // 内核错误后的 watch 和原因链可能只完成了部分更新。
+  errdefer self.clear_learnts()
+  let (result, stats, core) = self.search_pending(
+    assumptions, assumption_max, budget, deadline, proof,
+  )
+  if result is Unsat && core.is_empty() {
+    self.known_unsat = true
+  }
+  self.cumulative = combine_statistics(self.cumulative, stats)
+  (result, stats, core)
+}
+
+///|
+fn Solver::search_pending(
+  self : Solver,
+  assumptions : Array[Literal],
+  assumption_max : Int32,
+  budget : Int32,
+  deadline : Deadline?,
+  proof : ProofOutput,
+) -> (SolveResult, Statistics, Array[Literal]) raise {
+  let state = self.state
+  let pending : Array[Clause] = []
+  for index in self.installed..<self.clauses.length() {
+    pending.push(self.clauses[index])
+  }
+  let (normalized, pending_max) = normalize_clauses(pending)
+  self.max_var = self.max_var.max(pending_max)
+  let model_max = self.max_var.max(assumption_max)
+  state.activate(model_max)
+  let initial_stats = {
+    ..empty_statistics(),
+    peak_learnt_clauses: state.live_learnts,
+  }
+  // 显式空子句与一次性入口使用相同的冲突计数口径。
+  for clause in normalized {
+    if clause.literals.is_empty() {
+      proof.unsat()
+      return (Unsat, initial_stats, [])
+    }
+  }
+  let start = state.reserve_originals(normalized.length())
+  for i, clause in normalized {
+    if !state.attach_original(start + i, clause) {
+      proof.unsat()
+      return (Unsat, { ..initial_stats, conflicts: 1, }, [])
+    }
+  }
+  self.installed = self.clauses.length()
+  let (result, stats, core) = state.search(
+    self.clauses,
+    assumptions,
+    budget,
+    proof,
+    initial_stats,
+    deadline~,
+    max_learnts=self.max_learnts,
+    model_max~,
+  )
+  state.cancel_to_root()
+  let removed = if self.max_learnts >= 0 &&
+    state.live_learnts > self.max_learnts {
+    // 根层赋值都是原公式的逻辑推论，清理其学习原因后仍可保留赋值。
+    state.reduce(-1, NoProof, self.max_learnts, between_calls=true)
+  } else {
+    0
+  }
+  (result, { ..stats, deleted_clauses: stats.deleted_clauses + removed, }, core)
+}
+
+///|
+fn SearchState::attach_original(
+  self : SearchState,
+  index : Int32,
+  clause : Clause,
+) -> Bool raise {
+  let literals = clause.literals
+  self.clauses[index] = clause
+  self.lbds[index] = 0
+  // 旧根层赋值已离开传播队列。新子句先挑可行 watch，再直接处理单位与矛盾。
+  let mut usable = 0
+  for i in 0..<literals.length() {
+    let lit = literals[i]
+    if lit_value(self.assign, lit) != -1 {
+      literals[i] = literals[usable]
+      literals[usable] = lit
+      usable += 1
+      if usable == 2 {
+        break
+      }
+    }
+  }
+  if usable == 0 {
+    return false
+  }
+  if literals.length() > 1 {
+    add_watch(self.watches, negate_lit(literals[0]), index)
+    add_watch(self.watches, negate_lit(literals[1]), index)
+  }
+  if usable == 1 && lit_value(self.assign, literals[0]) == 0 {
+    enqueue_learnt(
+      literals,
+      self.assign,
+      self.levels,
+      self.reasons,
+      self.trail,
+      0,
+      index,
+    )
+  }
+  true
+}
+
+///|
+/// 在当前公式上求解，返回本次结果、本次统计与假设核心。`assumptions` 为空时
+/// 等价于普通可满足性检查；UNSAT 时第三个返回值为导致冲突的假设子集
+/// （不一定最小，空集表示原公式本身不可满足）。
+pub fn Solver::solve(
+  self : Solver,
+  assumptions~ : Array[Literal] = [],
+  budget~ : Int32 = 100_000,
+  deadline~ : Deadline? = None,
+) -> (SolveResult, Statistics, Array[Literal]) raise {
+  self.run(assumptions, budget, deadline, None)
+}
+
+///|
+/// 与 `solve` 相同，并返回本次求解的教学轨迹 `ProofStep`。
+pub fn Solver::solve_with_proof(
+  self : Solver,
+  assumptions~ : Array[Literal] = [],
+  budget~ : Int32 = 100_000,
+  deadline~ : Deadline? = None,
+) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
+  let trace : Array[ProofStep] = []
+  let (result, stats, core) = self.run(
+    assumptions,
+    budget,
+    deadline,
+    Some(trace),
+  )
+  (result, stats, trace, core)
+}
+
+///|
+/// 已追加的原始子句数量。
+pub fn Solver::clause_count(self : Solver) -> Int32 {
+  self.clauses.length()
+}
+
+///|
+/// 当前持久学习库的条数。
+pub fn Solver::learnt_clause_count(self : Solver) -> Int32 {
+  self.state.live_learnts
+}
+
+///|
+/// 已执行的求解次数（包括因已知 UNSAT 而短路返回的次数）。
+pub fn Solver::solve_calls(self : Solver) -> Int32 {
+  self.calls
+}
+
+///|
+/// 所有求解的累计统计。
+pub fn Solver::cumulative_statistics(self : Solver) -> Statistics {
+  self.cumulative
+}
+
+///|
+/// 是否已在根层判定原公式不可满足。为真时后续 `solve` 不再进入搜索。
+pub fn Solver::is_known_unsat(self : Solver) -> Bool {
+  self.known_unsat
+}
+
+///|
+/// 丢弃学习库和关联搜索状态。保留原始子句、累计统计及已知 UNSAT 标记。
+pub fn Solver::clear_learnts(self : Solver) -> Unit {
+  self.state = SearchState::new([], 0)
+  self.installed = 0
+  self.max_var = 0
+}
+
+///|
+/// 清空公式、学习库、累计统计与已知 UNSAT 标记，恢复为新建状态。
+pub fn Solver::reset(self : Solver) -> Unit {
+  self.clauses = []
+  self.clear_learnts()
+  self.cumulative = empty_statistics()
+  self.known_unsat = false
+  self.calls = 0
+}
+
+///|
+/// 创建增量求解器的顶层便捷入口。
+pub fn new_solver(max_learnts~ : Int32 = 20_000) -> Solver {
+  Solver::new(max_learnts~)
+}

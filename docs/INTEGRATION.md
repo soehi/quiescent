@@ -10,7 +10,7 @@
 - 需要把“无解”结论交给第三方独立复核的场景；
 - 教学、研究、约束原型，以及希望零第三方运行时依赖的嵌入方。
 
-不适合直接宣称工业级吞吐：未与成熟求解器做速度对照，未在公开工业实例集上验证，单线程、无增量求解。细节见第 8 节。
+不适合直接宣称工业级吞吐：公开实例上的同机对照与限制见 `docs/PUBLIC-BENCHMARKS.md`，求解器单线程，未实现并行与常驻 inprocessing。
 
 ## 2. 最小集成
 
@@ -85,6 +85,55 @@ fn diagnose(clauses : Array[@src.Clause], chosen : Array[@src.Literal]) -> Unit 
 
 核心在 `Unsat` 时有效；`Unknown` 会保留未能删除的假设，因此核心仍然 UNSAT（可能不是极小）。收缩每次内部检查单独使用 `budget`，`deadline` 由所有检查共享，统计按累计工作量报告。
 
+## 5.1 增量求解
+
+需要在一组约束上反复问答时（例如规则引擎逐步收紧条件），用 `Solver` 保留学习子句，避免每次从头搜索：
+
+```moonbit
+///|
+fn incremental_check(rules : Array[@src.Clause]) -> Unit raise {
+  let solver = @src.Solver::new(max_learnts=20_000)
+  for clause in rules {
+    solver.add_clause(clause)
+  }
+  let (first, stats, _) = solver.solve(budget=100_000)
+  println("first: conflicts=\{stats.conflicts} learnt=\{solver.learnt_clause_count()}")
+  // 追加一条临时约束，再问一次；上次的学习子句会被复用。
+  solver.add_literals([@src.literal(1, negated=true)])
+  let (second, more, _) = solver.solve(budget=100_000)
+  println("second: conflicts=\{more.conflicts} total=\{solver.cumulative_statistics().conflicts}")
+  let _ = first
+  let _ = second
+}
+```
+
+契约：
+
+- `add_clause` 只接受 `learnt=false` 的原始子句，变量编号从 1 开始；重言式与重复文字在求解时归一化。
+- 学习子句跨调用持久化，`max_learnts` 是精简目标（负值取消限制）。正在作为根层赋值原因的子句会被锁定，因此存活条数可能短暂超过目标；`peak_learnt_clauses` 报告真实瞬时峰值，`learnt_clause_count` 报告本次调用结束后的存活条数。
+- 跨调用保留根层 trail、watch 表、学习子句、VSIDS 活动度与相位；每次调用结束时撤销假设和非根层决策。追加子句会复用现有根层赋值并只传播新子句。
+- 若内部搜索抛出错误，`Solver` 会丢弃学习库以避免只更新了一半的 watch 表；调用方应把该次求解视为失败。
+- 一旦根层判定原公式不可满足，`solve` 直接返回 `Unsat` 且统计为零，`is_known_unsat` 为真；`reset` 清除该状态。
+- 返回的 `Statistics` 是本次求解的统计，`cumulative_statistics` 是全部求解的累计值。
+- 假设与核心语义和 `solve_with_assumptions` 一致；空核心表示原公式本身不可满足。
+- 增量结果与一次性入口在相同输入上结论一致，回归测试覆盖随机 3-SAT 差分。
+
+## 5.2 预处理
+
+**默认路径（所有求解入口）**：归一化后执行 proof-safe 根层单元传播（`src/preprocess.mbt`）。
+
+- 单元子句给出的赋值写入根层 trail，被满足子句删除、被证伪文字删除；线性 occurrence/worklist 传播，`Deadline` 每约 1024 个工作单元检查一次。
+- 预处理直接导出矛盾时返回 `Unsat`，`Statistics.conflicts` 计 1；`budget=0` 时跳过预处理，保持“不启动求解工作”的语义。
+- SAT 模型包含预处理赋值，`satisfies` 与 `validate_model` 对照原始输入复核。
+- DRUP 证书不额外补行：化简后的子句可由检查器从原公式的根层单元传播重现。`check_drup.py` 与独立实现 `dratify` 已在无单元实例、带单元变体和发生学习库删除的变体上验证。
+- 纯文字消除只保持可满足性、不是逻辑蕴含，默认关闭，证书路径不启用。
+
+**可选有界化简**：`solve_without_proof(clauses, bounded_preprocess=true, ...)` 或 CLI `--bounded-preprocess`。
+
+- 在默认根层化简之后追加有界 self-subsuming resolution 与变量消去（BVE），并重建 SAT 模型。
+- 只适用于无假设、无证书的一次性求解；与 `--proof` / `--drup` 同时使用会被拒绝。BVE 对未来假设或增量子句不安全，因此不接入 `Solver`。
+- `Statistics.preprocessed_clauses` / `preprocessed_literals` / `eliminated_variables` 报告净化简量；默认路径下前两项也可能非零，后一项为 0。
+
 ## 6. 证书验收
 
 生成与检查：
@@ -120,7 +169,7 @@ python scripts\check_drup.py examples\bench\php_7_6.cnf proof.drup
 3. 服务端设置了 `deadline`；对延迟敏感的场景不要把 `budget` 当作时间限制。
 4. UNSAT 结论如需第三方验收，走 DRUP 证书与独立检查器流程，并保存原始 CNF。
 5. SAT 结论在返回前用 `satisfies` 复核。
-6. 已知限制：无增量求解、无并行、无预处理/inprocessing；未测公开工业实例集；Windows 上 `moon test --release --target native` 的测试驱动仍会因工具链问题以 `0xC0000005` 退出，release CLI 本身可运行。
+6. 已知限制：无并行、无常驻 inprocessing；公开实例对照只覆盖固定的 50 个 SATLIB/DIMACS 文件与 52 个 SAT Competition 工业/应用赛道实例（见 `docs/PUBLIC-BENCHMARKS.md`、`docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md`）；Windows 上 `moon test --release --target native` 的测试驱动仍会因工具链 `ArrayView.join` 缺陷以 `0xC0000005` 退出，release CLI 与 release 可执行程序可正常运行。里程碑与验收判据见 [路线图](ROADMAP.md)。
 
 ## 9. 回归与基准
 
@@ -129,6 +178,10 @@ moon test --target native
 moon test --target wasm-gc --release
 moon test --target js
 python -I -B scripts\bench_solver.py --runs 10
+python -I -B scripts\bench_matrix.py --runs 2
+python -I -B scripts\bench_compare.py --manifest
 ```
+
+`bench_matrix.py` 使用 `examples/bench/industrial/` 的 50 个本地确定性实例，校验 SHA-256、DIMACS 头与跨运行统计一致性；`bench_compare.py` 需要另装 `python-sat`，用于同机对照 MiniSat22 / Glucose3 / CaDiCaL。
 
 基准脚本会校验退出码、统计确定性与峰值内存，输出含进程启动、解析、求解与输出时间。结果口径见 [BENCHMARKS](BENCHMARKS.md)。

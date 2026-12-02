@@ -9,6 +9,8 @@ pub enum Command {
 struct Options {
   mut file : String?
   mut budget : Int32
+  mut max_learnts : Int32
+  mut bounded_preprocess : Bool
   mut timeout_ms : Int32?
   mut proof : Bool
   mut drup : Bool
@@ -69,7 +71,7 @@ fn print_help() -> Unit raise {
     "Usage: quiescent <command> [options]\n" +
     "\n" +
     "Commands:\n" +
-    "  solve [--budget N] [--timeout-ms N] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
+    "  solve [--budget N] [--max-learnts N] [--timeout-ms N] [--bounded-preprocess] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
     "      Solve a DIMACS CNF file (default: stdin).\n" +
     "  sudoku [FILE|-]\n" +
     "      Solve a 9x9 sudoku (0 or blank means empty).\n" +
@@ -82,6 +84,8 @@ fn print_help() -> Unit raise {
     "\n" +
     "Options:\n" +
     "  --budget N  Conflict budget (default: 100000)\n" +
+    "  --max-learnts N  Reduction target for learned clauses (default: 20000)\n" +
+    "  --bounded-preprocess  Enable bounded SSR and variable elimination (no proof)\n" +
     "  --timeout-ms N  Wall-clock deadline in milliseconds, including input\n" +
     "                  parsing; returns UNKNOWN (exit 1) when exhausted\n" +
     "  --proof     Print learned clauses as DIMACS comments\n" +
@@ -117,20 +121,33 @@ fn literal_line(prefix : String, literals : Array[@src.Literal]) -> String {
 }
 
 ///|
-fn stats_line(stats : @src.Statistics) -> String {
+fn stats_line(
+  stats : @src.Statistics,
+  max_learnts : Int32,
+  show_limit : Bool,
+) -> String {
+  let limit = if show_limit { " max_learnts=\{max_learnts}" } else { "" }
   "c stats decisions=\{stats.decisions} propagations=\{stats.propagations} " +
   "conflicts=\{stats.conflicts} restarts=\{stats.restarts} learnt=\{stats.learnt_clauses} " +
-  "deleted=\{stats.deleted_clauses} peak_learnt=\{stats.peak_learnt_clauses}\n"
+  "deleted=\{stats.deleted_clauses} peak_learnt=\{stats.peak_learnt_clauses} " +
+  "preprocessed_clauses=\{stats.preprocessed_clauses} preprocessed_literals=\{stats.preprocessed_literals} " +
+  "eliminated_variables=\{stats.eliminated_variables}\{limit}\n"
 }
 
 ///|
 /// 求解诊断：统计行加上进程峰值内存。内存统计覆盖整个进程生命周期。
-fn diagnostics(stats : @src.Statistics) -> String {
+/// `show_limit` 为真时在统计行末尾附带本次使用的学习库精简目标（--quiet 之外）。
+fn diagnostics(
+  stats : @src.Statistics,
+  max_learnts~ : Int32 = 20_000,
+  show_limit~ : Bool = false,
+) -> String {
+  let line = stats_line(stats, max_learnts, show_limit)
   let memory = peak_rss_kb()
   if memory < 0 {
-    stats_line(stats)
+    line
   } else {
-    stats_line(stats) + "c memory peak_rss_kb=\{memory}\n"
+    line + "c memory peak_rss_kb=\{memory}\n"
   }
 }
 
@@ -180,7 +197,10 @@ fn json_report(result : @src.SolveResult, stats : @src.Statistics) -> String {
   out.write_string(",\"restarts\":\{stats.restarts}")
   out.write_string(",\"learnt_clauses\":\{stats.learnt_clauses}")
   out.write_string(",\"deleted_clauses\":\{stats.deleted_clauses}")
-  out.write_string(",\"peak_learnt_clauses\":\{stats.peak_learnt_clauses}}")
+  out.write_string(",\"peak_learnt_clauses\":\{stats.peak_learnt_clauses}")
+  out.write_string(",\"preprocessed_clauses\":\{stats.preprocessed_clauses}")
+  out.write_string(",\"preprocessed_literals\":\{stats.preprocessed_literals}")
+  out.write_string(",\"eliminated_variables\":\{stats.eliminated_variables}}")
   let memory = peak_rss_kb()
   if memory >= 0 {
     out.write_string(",\"peak_rss_kb\":\{memory}")
@@ -340,6 +360,7 @@ fn write_solve_result(
   proof : Array[@src.ProofStep],
   proof_enabled : Bool,
   quiet : Bool,
+  max_learnts : Int32,
 ) -> Unit raise {
   match result {
     Sat(model) => {
@@ -351,7 +372,7 @@ fn write_solve_result(
     Unsat => if !quiet { print_text("UNSAT\n") }
     Unknown(reason) => if !quiet { print_text("UNKNOWN: \{reason}\n") }
   }
-  print_text(diagnostics(stats))
+  print_text(diagnostics(stats, max_learnts~, show_limit=!quiet))
   if proof_enabled {
     let out = StringBuilder()
     for step in proof {
@@ -408,6 +429,8 @@ fn command_solve(arguments : Array[String]) -> Command raise {
   let options : Options = {
     file: None,
     budget: 100_000,
+    max_learnts: 20_000,
+    bounded_preprocess: false,
     timeout_ms: None,
     proof: false,
     drup: false,
@@ -433,6 +456,16 @@ fn command_solve(arguments : Array[String]) -> Command raise {
           }
           options.budget = parse_nonnegative(arguments[index], "--budget")
         }
+        "--max-learnts" => {
+          index += 1
+          if index >= arguments.length() {
+            raise Failure("--max-learnts requires a value")
+          }
+          options.max_learnts = parse_nonnegative(
+            arguments[index],
+            "--max-learnts",
+          )
+        }
         "--timeout-ms" => {
           index += 1
           if index >= arguments.length() {
@@ -442,6 +475,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
             parse_nonnegative(arguments[index], "--timeout-ms"),
           )
         }
+        "--bounded-preprocess" => options.bounded_preprocess = true
         "--proof" => options.proof = true
         "--drup" => options.drup = true
         "--json" => options.json = true
@@ -466,6 +500,11 @@ fn command_solve(arguments : Array[String]) -> Command raise {
   if options.json && (options.proof || options.drup) {
     raise Failure("--json cannot be combined with --proof or --drup")
   }
+  if options.bounded_preprocess && (options.proof || options.drup) {
+    raise Failure(
+      "--bounded-preprocess cannot be combined with --proof or --drup",
+    )
+  }
   // 截止时间在读取输入前建立，因此包含文件读取与 DIMACS 解析时间。
   let deadline = match options.timeout_ms {
     Some(ms) => Some(@src.make_deadline(milliseconds=ms))
@@ -478,30 +517,51 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       emit=print_text,
       budget=options.budget,
       deadline~,
+      max_learnts=options.max_learnts,
     )
     if flush_output() != 0 {
       raise Failure("cannot flush DRUP to stdout")
     }
-    print_error(diagnostics(stats))
+    print_error(
+      diagnostics(
+        stats,
+        max_learnts=options.max_learnts,
+        show_limit=!options.quiet,
+      ),
+    )
     if result is @src.Unknown(reason) && !options.quiet {
       print_error("UNKNOWN: \{reason}\n")
     }
     return Exit(result_exit_code(result))
   }
   let (result, stats, proof) = if options.proof {
-    @src.solve(clauses, budget=options.budget, deadline~)
+    @src.solve(
+      clauses,
+      budget=options.budget,
+      deadline~,
+      max_learnts=options.max_learnts,
+    )
   } else {
     let (result, stats) = @src.solve_without_proof(
       clauses,
       budget=options.budget,
       deadline~,
+      max_learnts=options.max_learnts,
+      bounded_preprocess=options.bounded_preprocess,
     )
     (result, stats, [])
   }
   if options.json {
     print_text(json_report(result, stats))
   } else {
-    write_solve_result(result, stats, proof, options.proof, options.quiet)
+    write_solve_result(
+      result,
+      stats,
+      proof,
+      options.proof,
+      options.quiet,
+      options.max_learnts,
+    )
   }
   Exit(result_exit_code(result))
 }
@@ -586,7 +646,7 @@ fn execute(arguments : Array[String]) -> Command raise {
   match arguments[0] {
     "-h" | "--help" | "help" => Help
     "-V" | "--version" | "version" => {
-      print_text("quiescent 0.2.0\n")
+      print_text("quiescent 0.4.0\n")
       Exit(0)
     }
     "solve" => command_solve(arguments[1:].to_owned())

@@ -17,14 +17,16 @@ quiescent 是一个使用 [MoonBit](https://www.moonbitlang.com/) 实现的**确
 
 ## 核心特性
 
-- **顺序 CDCL 内核**：单线程执行，非并行求解器；实现冲突分析、学习子句、watched literals、VSIDS 活动度启发式、LBD 学习库精简与 Luby 重启。
+- **顺序 CDCL 内核**：单线程执行，非并行求解器；实现冲突分析、递归子句最小化（ccmin_mode=2）、学习子句、watched literals、VSIDS 活动度启发式、LBD 学习库精简与 Luby + LBD 窗口重启。
 - **VSIDS 二叉最大堆**：决策变量从堆顶取出，活动度高者优先；活动度相等时变量编号小者优先，与早期线性扫描的 tie-break 完全一致。
-- **学习库管理**：restart 时按 LBD 精简学习子句，保留单元、二值、低 LBD（<= 4）与仍被引用的子句；`Statistics.deleted_clauses` 记录累计删除数，`peak_learnt_clauses` 记录存活学习子句峰值。
-- **墙钟截止时间**：`Deadline` / `--timeout-ms` 提供工业集成所需的硬超时；超时返回 `Unknown`，已完成结论不受影响。
+- **学习库管理**：restart 时按 LBD 精简学习子句，保留单元、二值、低 LBD（<= 4）与仍被引用的子句；`max_learnts` 设置条数精简目标（根层原因子句会被锁定，可能短暂超出），`Statistics.deleted_clauses` 记录累计删除数，`peak_learnt_clauses` 记录真实存活峰值。
+- **预处理**：默认做 proof-safe 根层单元传播；`solve_without_proof(bounded_preprocess=true)` / `--bounded-preprocess` 额外启用有界 self-subsuming 与变量消去，并重建模型。
+- **墙钟截止时间**：`Deadline` / `--timeout-ms` 提供尽力而为的墙钟上限；超时返回 `Unknown`。检查会节流执行，因此不保证硬实时截止。
 - **确定性设计**：变量选择由固定比较器决定，容器遍历顺序固定；相同 MoonBit 工具链、输入与预算下，可复现学习子句与统计。
 - **结构化证明轨迹**：`solve` 返回 `Array[ProofStep]`，记录 `Add(learned_clause)` 与 `Final`；也可通过 `solve_without_proof` 关闭记录。
 - **假设求解**：`solve_with_assumptions` 在给定假设下求解，UNSAT 时返回导致冲突的假设子集（非最小核心）。
 - **纯语义（内部使用可变数组）入口**：`solve` 接收原始子句并返回新结果，不要求调用方管理搜索状态；轨迹记录可单独关闭。
+- **增量求解**：`Solver` 跨调用保留根层 trail、watch、学习子句、VSIDS 活动度与相位，每次调用撤销假设与非根层决策；支持追加子句、假设与重置，根层 UNSAT 会短路后续求解。
 - **可组合接口**：提供 SAT 库 API、DIMACS 文本处理和 CNF 约束构建器。
 - **内置示例与 CLI**：覆盖数独、N 皇后与 DIMACS CNF。
 - **无第三方运行时依赖**：仅使用 MoonBit 标准库和项目自身代码。
@@ -42,6 +44,7 @@ quiescent/
 │   ├── BENCHMARKS.md     # 固定环境与命令的实测基准
 │   ├── DEMO.md           # 可复现演示步骤
 │   ├── INTEGRATION.md    # 嵌入服务的 API 契约与部署清单
+│   ├── ROADMAP.md        # 1.0 判据与 M1–M4 里程碑
 │   └── GALLERY.md        # 实测成果与固定输出
 ├── .github/workflows/
 │   └── ci.yml            # 跨平台 CI
@@ -51,7 +54,7 @@ quiescent/
 ├── README.mbt.md         # moonbitlang.io 包页面简介（本文件）
 ├── CHANGELOG.md          # 版本变更
 ├── NOTICE.md             # 归属与许可证说明
-├── moon.mod              # soehi/quiescent 0.2.0，source = .
+├── moon.mod              # soehi/quiescent 0.4.0，source = .
 └── LICENSE               # Apache-2.0
 ```
 
@@ -202,19 +205,19 @@ fn main {
 CLI 命令如下，具体构建产物名由 MoonBit 的可执行入口决定：
 
 ```bash
-moon run cmd/main -- solve [--budget N] [--timeout-ms N] [--proof | --drup | --json] [--quiet] [FILE|-]
+moon run cmd/main -- solve [--budget N] [--timeout-ms N] [--max-learnts N] [--bounded-preprocess] [--proof | --drup | --json] [--quiet] [FILE|-]
 moon run cmd/main -- sudoku [FILE|-]
 moon run cmd/main -- queens N
 moon run cmd/main -- encode (sudoku FILE|queens N)
 moon run cmd/main -- --version
 ```
 
-- `solve` 求解 DIMACS CNF。`--budget` 设置冲突预算，`--timeout-ms` 设置包含输入解析在内的墙钟上限，`--proof` 输出学习轨迹，`--drup` 输出可检查的 UNSAT 证书，`--json` 输出单行机器可读结果，`--quiet` 抑制状态行。省略文件或使用 `-` 时从标准输入读取。SAT、UNSAT、Unknown 与输入或 I/O 错误分别退出 `10`、`20`、`1` 和 `2`。
+- `solve` 求解 DIMACS CNF。`--budget` 设置冲突预算，`--timeout-ms` 设置包含输入解析在内的墙钟上限，`--max-learnts` 设置学习库条数精简目标，`--bounded-preprocess` 启用有界 SSR/BVE（不能与证书输出同用），`--proof` 输出学习轨迹，`--drup` 输出可检查的 UNSAT 证书，`--json` 输出单行机器可读结果，`--quiet` 抑制状态行。省略文件或使用 `-` 时从标准输入读取。SAT、UNSAT、Unknown 与输入或 I/O 错误分别退出 `10`、`20`、`1` 和 `2`。
 
 `--json` 与 `--proof`、`--drup` 互斥，输出形如：
 
 ```json
-{"result":"sat","model":[-1,2],"stats":{"decisions":1,"propagations":4,"conflicts":1,"restarts":0,"learnt_clauses":1,"deleted_clauses":0,"peak_learnt_clauses":1},"peak_rss_kb":7388}
+{"result":"sat","model":[-1,2],"stats":{"decisions":1,"propagations":4,"conflicts":1,"restarts":0,"learnt_clauses":1,"deleted_clauses":0,"peak_learnt_clauses":1,"preprocessed_clauses":0,"preprocessed_literals":0,"eliminated_variables":0},"peak_rss_kb":7388}
 ```
 
 UNSAT 时没有 `model`，Unknown 时改为 `"reason"` 字符串；退出码保持不变，便于同时用 JSON 字段和进程状态判断结果。
@@ -285,9 +288,12 @@ quiescent solve --proof examples/formula.cnf
 | `restarts` | 重启次数 |
 | `learnt_clauses` | 累计学习子句数量（含随后被精简删除的子句） |
 | `deleted_clauses` | 学习库精简累计删除的子句数量 |
-| `peak_learnt_clauses` | 求解过程中存活学习子句数量的峰值 |
+| `peak_learnt_clauses` | 求解过程中存活学习子句数量的真实峰值（含跨调用保留） |
+| `preprocessed_clauses` | 预处理净移除的子句数（默认路径与有界路径都统计） |
+| `preprocessed_literals` | 预处理净移除的文字出现次数 |
+| `eliminated_variables` | 有界变量消去的变量数（默认路径为 0） |
 
-当前存活的学习子句数为 `learnt_clauses - deleted_clauses`（原始子句永不删除）；该值不超过 `peak_learnt_clauses`。
+一次求解内的存活学习子句数为 `learnt_clauses - deleted_clauses`（原始子句永不删除）；增量求解时初始存活包含上一轮保留的子句，因此该值不超过 `peak_learnt_clauses`。
 
 CLI 在统计行之后额外输出 `c memory peak_rss_kb=N`，记录整个进程的峰值常驻内存；该值来自操作系统，不属于 `Statistics`，也不由库接口提供。`-V` / `--version` 输出当前版本。
 
@@ -305,8 +311,8 @@ CLI 在统计行之后额外输出 `c memory peak_rss_kb=N`，记录整个进程
 quiescent 定位为教学和研究工具，**不是商业或工业 SAT 求解器**：
 
 - 顺序执行，不利用多核或 GPU；
-- 已实现二叉堆 VSIDS、phase saving 与 LBD 精简；尚未实现子句最小化、EMA/glucose 式动态重启、inprocessing 等工业级优化；
-- 轨迹、模型和子句均使用 MoonBit 数据结构；当前仅在小型样例上记录进程峰值内存，大规模实例的内存占用需要实测；
+- 已实现二叉堆 VSIDS、phase saving、递归子句最小化、LBD 窗口 + Luby 重启、proof-safe 预处理与有界 SSR/BVE；尚未实现 EMA 活动度与常驻 inprocessing；
+- 轨迹、模型和子句均使用 MoonBit 数据结构；CLI 在 JSON 与统计行中报告进程峰值 RSS，50 个公开 DIMACS 实例的数据见 [公开基准](docs/PUBLIC-BENCHMARKS.md)；
 - `budget` 是冲突预算，预算耗尽返回 `Unknown`；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，超时也返回 `Unknown`，但受检查节流影响不保证精确到毫秒；
 - 未针对大规模基准做性能声明；本项目不宣称任何未经测试的速度、吞吐或可扩展性指标。
 
@@ -327,9 +333,11 @@ moon build --target native --release
 moon build --target wasm-gc --release
 ```
 
-当前测试覆盖证书输出、写入失败、不同时机的回溯以及：2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
+当前共 120 项测试（native、wasm-gc release、js 三目标全绿），覆盖证书输出、写入失败、不同时机的回溯、2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、80 组 18 步增量序列差分、交错追加后学习库压缩的 watch 完整性、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
 
-CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 与 `js` 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
+CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 与 `js` 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建，并用固定版本 `dratify` 复核 UNSAT 证书。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
+
+已知工具链缺陷（`moonc v1.0.0-rc1+3c0520448`）：core 的 `Array[String][:].join` 在 native release 下遇到单元素数组会崩溃，因此 `moon test --release --target native` 的测试驱动会以 `0xC0000005` 退出；release CLI 与 release 可执行程序正常运行，基准程序的字符串拼接已规避该问题。
 
 格式检查：
 
@@ -342,7 +350,7 @@ git diff --exit-code
 
 ## 发布说明
 
-当前版本为 `0.2.0`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。
+当前版本为 `0.4.0`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。
 
 发布流程：
 

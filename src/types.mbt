@@ -24,8 +24,13 @@ pub struct Statistics {
   learnt_clauses : Int32
   /// 被学习库精简删除的子句数量。
   deleted_clauses : Int32
-  /// 求解过程中同时存活的学习子句数量峰值（不含原始子句）。
+  /// 求解过程中同时存活的学习子句数量峰值，含本次调用开始时从上一轮保留的子句。
   peak_learnt_clauses : Int32
+  /// 从已归一化公式中通过预处理净移除的子句与文字出现次数。
+  preprocessed_clauses : Int32
+  preprocessed_literals : Int32
+  /// 有界变量消去的变量数，不含仅由根层传播固定的变量。
+  eliminated_variables : Int32
 }
 
 ///|
@@ -59,8 +64,15 @@ pub fn solve(
   clauses : Array[Clause],
   budget~ : Int32 = 100_000,
   deadline~ : Deadline? = None,
+  max_learnts~ : Int32 = 20_000,
 ) -> (SolveResult, Statistics, Array[ProofStep]) raise {
-  let (result, stats, proof, _) = solve_internal(clauses, [], budget, deadline~)
+  let (result, stats, proof, _) = solve_internal(
+    clauses,
+    [],
+    budget,
+    deadline~,
+    max_learnts~,
+  )
   (result, stats, proof)
 }
 
@@ -73,8 +85,9 @@ pub fn solve_with_assumptions(
   assumptions : Array[Literal],
   budget~ : Int32 = 100_000,
   deadline~ : Deadline? = None,
+  max_learnts~ : Int32 = 20_000,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
-  solve_internal(clauses, assumptions, budget, deadline~)
+  solve_internal(clauses, assumptions, budget, deadline~, max_learnts~)
 }
 
 ///|
@@ -82,8 +95,20 @@ pub fn solve_without_proof(
   clauses : Array[Clause],
   budget~ : Int32 = 100_000,
   deadline~ : Deadline? = None,
+  max_learnts~ : Int32 = 20_000,
+  bounded_preprocess~ : Bool = false,
 ) -> (SolveResult, Statistics) raise {
-  let (result, stats, _) = solve_core(clauses, [], budget, NoProof, deadline~)
+  if bounded_preprocess && budget > 0 {
+    return solve_bounded(clauses, budget, deadline~, max_learnts~)
+  }
+  let (result, stats, _) = solve_core(
+    clauses,
+    [],
+    budget,
+    NoProof,
+    deadline~,
+    max_learnts~,
+  )
   (result, stats)
 }
 
@@ -97,6 +122,9 @@ fn empty_statistics() -> Statistics {
     learnt_clauses: 0,
     deleted_clauses: 0,
     peak_learnt_clauses: 0,
+    preprocessed_clauses: 0,
+    preprocessed_literals: 0,
+    eliminated_variables: 0,
   }
 }
 
@@ -114,6 +142,10 @@ fn combine_statistics(left : Statistics, right : Statistics) -> Statistics {
     } else {
       right.peak_learnt_clauses
     },
+    preprocessed_clauses: left.preprocessed_clauses + right.preprocessed_clauses,
+    preprocessed_literals: left.preprocessed_literals +
+    right.preprocessed_literals,
+    eliminated_variables: left.eliminated_variables + right.eliminated_variables,
   }
 }
 
@@ -194,6 +226,7 @@ pub fn solve_with_deadline(
   clauses : Array[Clause],
   deadline_ms~ : Int32,
   budget~ : Int32 = 100_000,
+  max_learnts~ : Int32 = 20_000,
 ) -> (SolveResult, Statistics) raise {
   let deadline = make_deadline(milliseconds=deadline_ms)
   let (result, stats, _) = solve_core(
@@ -202,6 +235,7 @@ pub fn solve_with_deadline(
     budget,
     NoProof,
     deadline=Some(deadline),
+    max_learnts~,
   )
   (result, stats)
 }
