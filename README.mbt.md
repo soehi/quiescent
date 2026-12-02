@@ -102,11 +102,19 @@ moon build --target wasm-gc --release
 
 CLI 位于 `cmd/main`，使用 `moon run cmd/main -- <参数>` 运行。把库嵌入服务时的结果契约、超时语义、证书验收与部署清单见 [集成指南](docs/INTEGRATION.md)。
 
+### 作为依赖安装
+
+从 mooncakes 安装发布版本 `0.4.0`：
+
+```bash
+moon add soehi/quiescent@0.4.0
+```
+
 ## 快速开始
 
 ### 库 API
 
-在 `moon.mod` 中声明 `import { "soehi/quiescent/src" }`，并使用别名 `@src` 调用公开 API。`Literal` 用正整数 `variable` 和 `negated` 表示；变量编号从 `1` 开始。`Clause` 包含文字数组和 `learnt` 标记，调用 `solve` 时原始子句的 `learnt` 必须为 `false`。
+在消费包的 `moon.pkg` 中声明 `import { "soehi/quiescent/src" }`，并使用别名 `@src` 调用公开 API。`Literal` 用正整数 `variable` 和 `negated` 表示；变量编号从 `1` 开始。`Clause` 包含文字数组和 `learnt` 标记，调用 `solve` 时原始子句的 `learnt` 必须为 `false`。
 
 ```moonbit
 ///|
@@ -145,12 +153,12 @@ fn main {
 ```moonbit
 ///|
 fn main {
-  let clauses : Array[Clause] = [
+  let clauses : Array[@src.Clause] = [
     @src.make_clause([@src.literal(1)]),
-    make_clause([literal(1, negated=true)]),
+    @src.make_clause([@src.literal(1, negated=true)]),
   ]
   let (result, statistics) =
-    solve_without_proof(clauses, budget=100_000) |> unwrap()
+    @src.solve_without_proof(clauses, budget=100_000) |> unwrap()
   println("${result}, ${statistics}")
 }
 ```
@@ -308,13 +316,13 @@ CLI 在统计行之后额外输出 `c memory peak_rss_kb=N`，记录整个进程
 
 ## 性能边界
 
-quiescent 定位为教学和研究工具，**不是商业或工业 SAT 求解器**：
+quiescent 定位为教学和研究工具，**不是商业或工业 SAT 求解器，也不参与工业吞吐竞赛**：
 
-- 顺序执行，不利用多核或 GPU；
-- 已实现二叉堆 VSIDS、phase saving、递归子句最小化、LBD 窗口 + Luby 重启、proof-safe 预处理与有界 SSR/BVE；尚未实现 EMA 活动度与常驻 inprocessing；
-- 轨迹、模型和子句均使用 MoonBit 数据结构；CLI 在 JSON 与统计行中报告进程峰值 RSS，50 个公开 DIMACS 实例的数据见 [公开基准](docs/PUBLIC-BENCHMARKS.md)；
-- `budget` 是冲突预算，预算耗尽返回 `Unknown`；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，超时也返回 `Unknown`，但受检查节流影响不保证精确到毫秒；
-- 未针对大规模基准做性能声明；本项目不宣称任何未经测试的速度、吞吐或可扩展性指标。
+- **单线程、顺序执行**：不利用多核或 GPU，未实现并行搜索；
+- **无常驻 inprocessing**：预处理只在每次求解入口内做有界化简，增量求解仅在同一进程内复用学习库；已实现二叉堆 VSIDS、phase saving、递归子句最小化、LBD 窗口 + Luby 重启、proof-safe 预处理与有界 SSR/BVE，以及可选确定性 EMA 活动度（默认关闭）；
+- **预算语义**：`budget` 是冲突预算，预算耗尽返回 `Unknown`；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，超时也返回 `Unknown`，但受检查节流影响不保证精确到毫秒；
+- **公开实例口径**：任何公开实例结果都必须连同机器、MoonBit 工具链、冲突预算与 PAR-2 口径一起解读；SATLIB DIMACS 50 例见 [docs/PUBLIC-BENCHMARKS.md](docs/PUBLIC-BENCHMARKS.md)，SAT Competition 工业/应用赛道 52 例见 [docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md](docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md)。轨迹、模型和子句均使用 MoonBit 数据结构，CLI 在 JSON 与统计行中报告进程峰值 RSS；
+- **不声明未实测指标**：未针对大规模基准做性能声明，不宣称任何未经测试的速度、吞吐、可扩展性或与商业求解器的对比结论。
 
 性能实验应固定 MoonBit 版本、构建目标、release/debug 模式、输入文件和预算，并记录 `Statistics` 与运行环境。
 
@@ -333,7 +341,7 @@ moon build --target native --release
 moon build --target wasm-gc --release
 ```
 
-当前共 120 项测试（native、wasm-gc release、js 三目标全绿），覆盖证书输出、写入失败、不同时机的回溯、2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、80 组 18 步增量序列差分、交错追加后学习库压缩的 watch 完整性、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
+当前共 141 项测试（0.4.0 发布时为 120；当前源码含 EMA、证书、错误分类与 API 覆盖回归；native、wasm-gc release、js 三目标全绿），覆盖证书输出、写入失败、不同时机的回溯、2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、80 组 18 步增量序列差分、交错追加后学习库压缩的 watch 完整性、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
 
 CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 与 `js` 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建，并用固定版本 `dratify` 复核 UNSAT 证书。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
 

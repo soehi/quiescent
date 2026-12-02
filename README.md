@@ -12,9 +12,9 @@
 - 预处理：默认 proof-safe 根层单元传播；`--bounded-preprocess` 启用有界 self-subsuming 与变量消去（不生成证书）。
 - CLI：`solve`、`sudoku`、`queens`、`encode`；`solve` 支持 `--budget`、`--timeout-ms`、`--max-learnts`、`--bounded-preprocess`、`--proof`、`--drup`、`--json`。
 - 当前源码支持流式 DRUP 证书。`solve --drup` 将证书写到标准输出，可用独立检查器对原始 CNF 验证。
-- 正确性覆盖两变量公式穷举、20,000 组固定种子公式差分、2,000 组假设核心差分、80 组 18 步增量序列差分，以及 release CLI 与证书验收；三目标共 120 项测试。
+- 正确性覆盖两变量公式穷举、20,000 组固定种子公式差分、2,000 组假设核心差分、80 组 18 步增量序列差分，以及 release CLI 与证书验收；三目标共 141 项测试（0.4.0 发布时为 120；当前源码含 EMA、证书、错误分类与 API 覆盖回归）。
 
-完整说明见 [README.mbt.md](README.mbt.md)，架构见 [ARCHITECTURE.md](ARCHITECTURE.md)，实测输出见 [docs/GALLERY.md](docs/GALLERY.md)，基准见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) 与 [公开实例报告](docs/PUBLIC-BENCHMARKS.md)，增量对照见 [docs/INCREMENTAL-BENCHMARK.md](docs/INCREMENTAL-BENCHMARK.md)，演示步骤见 [docs/DEMO.md](docs/DEMO.md)，样例见 [examples/README.md](examples/README.md)。
+完整说明见 [README.mbt.md](README.mbt.md)，架构见 [ARCHITECTURE.md](ARCHITECTURE.md)，实测输出见 [docs/GALLERY.md](docs/GALLERY.md)，基准见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)、[公开实例报告（SATLIB DIMACS）](docs/PUBLIC-BENCHMARKS.md) 与 [公开实例报告（SAT Competition 工业/应用赛道）](docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md)，增量对照见 [docs/INCREMENTAL-BENCHMARK.md](docs/INCREMENTAL-BENCHMARK.md)，演示步骤见 [docs/DEMO.md](docs/DEMO.md)，样例见 [examples/README.md](examples/README.md)。
 
 ## 安装
 
@@ -31,7 +31,12 @@ fn check(cnf : String) -> Unit raise {
   let clauses = @src.parse_dimacs(cnf)
   let (result, stats) = @src.solve_without_proof(clauses)
   match result {
-    @src.Sat(model) => println("SAT: \{model.length()} assignments")
+    @src.Sat(model) =>
+      if @src.satisfies(clauses, model) {
+        println("SAT: \{model.length()} assignments")
+      } else {
+        raise Failure("model check failed")
+      }
     @src.Unsat => println("UNSAT after \{stats.conflicts} conflicts")
     @src.Unknown(reason) => println("UNKNOWN: \{reason}")
   }
@@ -47,6 +52,20 @@ moon test
 ```
 
 `--proof` 用于观察学习过程，`--drup` 用于独立验证 UNSAT。证书验收命令见 [演示文档](docs/DEMO.md)。
+
+## 性能边界与非目标
+
+quiescent 是教学与研究工具，**不是商业或工业 SAT 求解器，也不参与工业吞吐竞赛**。以下边界是结论的一部分：
+
+- **单线程、顺序求解**：不利用多核或 GPU，未实现并行搜索。
+- **无常驻 inprocessing**：预处理只在每次求解入口内做有界化简；增量求解仅在同一进程内复用学习库，没有后台预处理或并行工作线程。
+- **预算语义**：`budget` 是冲突预算，预算耗尽返回 `Unknown`；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，检查会节流，不保证硬实时到毫秒。
+- **公开实例口径**：任何公开实例结果都必须连同**机器**、MoonBit **工具链**、冲突**预算**与 **PAR-2** 口径一起解读，且链接到下方两份报告；脱离这些字段的单独数字不构成性能结论。
+  - SATLIB DIMACS 50 例：[docs/PUBLIC-BENCHMARKS.md](docs/PUBLIC-BENCHMARKS.md)
+  - SAT Competition 工业/应用赛道 52 例：[docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md](docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md)
+- **不声明未实测指标**：不声明任何未经实测的速度、吞吐、可扩展性或与商业求解器的对比结论。
+
+性能实验应固定 MoonBit 版本、构建目标、release/debug 模式、输入文件与冲突预算，并记录 `Statistics` 和运行环境。
 
 ## 版本与 API 兼容政策（SemVer）
 
