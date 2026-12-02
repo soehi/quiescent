@@ -105,29 +105,41 @@ def verify_bytes(cnf: bytes, entry: dict) -> str | None:
 
 def download(entry: dict, target: Path) -> str | None:
     target.parent.mkdir(parents=True, exist_ok=True)
+    # Write next to the target and atomically replace it so an interrupted
+    # process cannot leave a truncated CNF behind.
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     last_error: str = ""
-    for template in URLS:
-        url = template.format(id=entry["gbd_id"])
-        for attempt in range(3):
-            try:
-                print(
-                    f"download {entry['name']} ({entry.get('bytes', '?')} bytes) attempt {attempt + 1}",
-                    flush=True,
-                )
-                with urllib.request.urlopen(url, timeout=120) as response:
-                    raw = response.read()
-                cnf = materialize(raw, entry)
-                if len(cnf) < 16 or not cnf.lstrip().startswith((b"c", b"p", b"%")):
-                    raise ValueError("response does not look like DIMACS")
-                problem = verify_bytes(cnf, entry)
-                if problem:
-                    raise ValueError(problem)
-                target.write_bytes(cnf)
-                return None
-            except (urllib.error.URLError, TimeoutError, ValueError, OSError) as error:
-                last_error = str(error)
-                time.sleep(2)
-    return f"could not download {entry['name']}: {last_error}"
+    try:
+        for template in URLS:
+            url = template.format(id=entry["gbd_id"])
+            for attempt in range(3):
+                try:
+                    print(
+                        f"download {entry['name']} ({entry.get('bytes', '?')} bytes) attempt {attempt + 1}",
+                        flush=True,
+                    )
+                    with urllib.request.urlopen(url, timeout=120) as response:
+                        raw = response.read()
+                    cnf = materialize(raw, entry)
+                    if len(cnf) < 16 or not cnf.lstrip().startswith((b"c", b"p", b"%")):
+                        raise ValueError("response does not look like DIMACS")
+                    problem = verify_bytes(cnf, entry)
+                    if problem:
+                        raise ValueError(problem)
+                    tmp.write_bytes(cnf)
+                    os.replace(tmp, target)
+                    return None
+                except (urllib.error.URLError, TimeoutError, ValueError, OSError) as error:
+                    last_error = str(error)
+                    time.sleep(2)
+        return f"could not download {entry['name']}: {last_error}"
+    finally:
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
 
 
 def verify_cached(entry: dict, target: Path) -> str | None:
@@ -205,6 +217,16 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+    if args.verify_only and not cache.is_dir():
+        # Verification must never create the cache it is asked to check.
+        failures = [(entry_path(entry), "missing") for entry in instances]
+        for path, reason in failures:
+            print(f"FAIL {path}: {reason}", file=sys.stderr)
+        print(
+            f"instances={len(instances)} downloaded=0 failed={len(failures)} cache={cache}",
+            flush=True,
+        )
+        return 1
     cache.mkdir(parents=True, exist_ok=True)
 
     failures: list[tuple[str, str]] = []
