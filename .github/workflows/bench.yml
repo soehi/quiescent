@@ -27,8 +27,9 @@ jobs:
         run: moon build --target native --release
 
       # Fixed local instances only: no external downloads. Conflicts above 5%
-      # or a changed conclusion fails the job; wall time and RSS are reported
-      # by the gate but are not part of the pass/fail decision.
+      # or a changed conclusion fails the job. Per-instance wall time is
+      # recorded in _build/bench-gate.json and printed by the reporting step
+      # below; RSS is not collected by this gate.
       - name: Run performance regression gate
         run: >-
           python -I -B scripts/bench_gate.py
@@ -36,3 +37,37 @@ jobs:
           --manifest examples/bench/industrial/manifest.json
           --tolerance 0.05
           --limit 10
+          --json _build/bench-gate.json
+
+      - name: Report per-instance wall time
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -f _build/bench-gate.json ]; then
+            echo "bench gate JSON not produced; gate did not reach the report stage"
+            exit 0
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("_build/bench-gate.json").read_text(encoding="utf-8"))
+          summary = report["summary"]
+          print(
+              f"gate exit_code={summary['exit_code']} instances={summary['instances']} "
+              f"regressed={summary['regressed']} failed={summary['failed']}"
+          )
+          header = ("instance", "baseline_status", "candidate_status",
+                    "baseline_wall_ms", "candidate_wall_ms")
+          print("{:<40} {:>15} {:>16} {:>16} {:>17}".format(*header))
+          for row in report["results"]:
+              print(
+                  "{:<40} {:>15} {:>16} {:>16} {:>17}".format(
+                      row["name"],
+                      str(row.get("baseline_status")),
+                      str(row.get("candidate_status")),
+                      str(row.get("baseline_wall_ms")),
+                      str(row.get("candidate_wall_ms")),
+                  )
+              )
+          PY
