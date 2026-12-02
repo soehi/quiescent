@@ -118,7 +118,7 @@ let (result, _, _) = @src.solve(clauses, max_learnts=20_000)
 pub fn format_dimacs(Array[Clause], Int32) -> String
 ```
 
-**参数**：子句数组；`num_variables` 是希望声明的变量数。实际报告值取 `max(num_variables, 子句中最大变量编号)`；空 CNF 输出 `p cnf 0 0`。
+**参数**：子句数组；`num_variables` 是希望声明的变量数。实际报告值取 `max(num_variables, 子句中最大变量编号)`，头中的子句数固定为 `clauses.length()`。空 CNF 时子句数为 `0`：`num_variables = 0` 输出 `p cnf 0 0`，`num_variables > 0` 输出 `p cnf <num_variables> 0`。
 
 **返回值**：以 `\n` 结尾的 DIMACS 文本。每行子句以 `0` 结束；`learnt` 标记不影响输出。负文字写作 `-<var>`。
 
@@ -356,7 +356,7 @@ pub fn satisfies(Array[Clause], Array[Literal]) -> Bool
 
 **返回值**：`true` 当且仅当每条子句至少一个文字为真，且模型内部无矛盾。模型为每个相关变量给出取值时语义与 DIMACS 一致。按当前实现，未赋值变量按 `-1` 处理：含未赋值正文字的子句不被满足，含未赋值负文字的子句会被当作满足；因此本函数不能单独证明模型完整。同一变量矛盾取值返回 `false`；模型中变量编号非正返回 `false`。实现细节见源码 `src/model.mbt`。
 
-**错误/Unknown 语义**：不抛异常，所有不合法输入都返回 `false`。
+**错误/Unknown 语义**：非法模型（模型文字 `variable <= 0`）返回 `false`。子句必须使用合法 DIMACS 变量（`variable >= 1`）；若子句文字 `variable <= 0`，`src/model.mbt` 会以 `values[lit.variable - 1]` 越界访问，行为未定义，可能中止进程（实现细节见源码 `src/model.mbt`）。调用方应先用 `parse_dimacs` 解析或自行校验子句，不要把非法子句当作会安全返回 `false` 的输入。
 
 **最小示例**：
 
@@ -512,7 +512,7 @@ pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?
 
 **返回值**：`(result, stats)`。默认路径仍执行 proof-safe 根层单元传播；`bounded_preprocess=true` 只适用于无假设、无证书的一次性求解。
 
-**错误/Unknown 语义**：输入错误抛出 `ParseError`；预算/墙钟耗尽返回 `Unknown`。负预算在进入搜索时抛出 `ParseError`，但有界预处理若已得出 `Sat` / `Unsat` 会提前返回。有界预处理超时也通过 `Unknown` 返回，统计可能只覆盖已完成的阶段。实现细节见源码 `src/solver.mbt`。
+**错误/Unknown 语义**：输入错误抛出 `ParseError`；预算/墙钟耗尽返回 `Unknown`。`budget < 0` 时 `bounded_preprocess` 分支不会执行（该分支要求 `budget > 0`），函数直接进入无证明求解路径并先抛出 `ParseError`。`budget > 0` 且启用有界预处理时，预处理若已得出 `Sat` / `Unsat` 会提前返回；有界预处理超时通过 `Unknown` 返回，统计可能只覆盖已完成的阶段。实现细节见源码 `src/solver.mbt`。
 
 **最小示例**：
 
