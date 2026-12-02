@@ -4,10 +4,13 @@
 Two independent checks are applied to every audited file:
 
 1. Banned wording.  Phrases such as ``工业级吞吐``, ``商业级``, ``最快``,
-   ``零缺陷`` and ``优于 MiniSat`` may only appear inside a negated clause
-   (``不是`` / ``不宣称`` / ``不适合`` / ``not`` / ``never`` ...).  A positive
-   occurrence is a violation because it asserts performance the project does
-   not measure or support.
+   ``零缺陷`` and ``优于 MiniSat`` may only appear inside a negated clause.
+   Negation is accepted only when a multi-character/word-boundary negator
+   (``不是`` / ``不宣称`` / ``不适合`` / ``never`` / ``not`` / ``no`` ...)
+   appears in the same clause before the match and no transition word
+   (``但`` / ``却`` / ``however`` / ``but`` ...) sits between them.  A bare
+   ``不``/``非``/``未``/``无`` is not sufficient.  ``优于 MiniSat`` is never
+   exempted by a benchmark reference; only negation can excuse it.
 
 2. Calibration fields.  When a file presents public benchmark results
    (detected by ``PAR-2`` or an explicit "public instance results" marker),
@@ -61,32 +64,42 @@ BANNED_PATTERNS = (
     (r"(?:better than|outperforms?)\s+MiniSat", "asserts better-than-MiniSat results"),
 )
 
-# Words that turn a banned phrase into a disclaimer.  The check looks at the
-# clause immediately before the match, so a distant negation cannot mask a
-# positive claim in a later sentence.
+# Multi-character / word-boundary negators only.  A bare ``不``/``非``/``未``/
+# ``无`` is deliberately not sufficient: in "无并行搜索，因此我们是最快的"
+# the ``无`` must not exempt the positive "最快" claim.
 NEGATORS = (
-    "不",
-    "非",
-    "未",
-    "无",
-    "没有",
-    "并非",
     "不是",
     "不宣称",
-    "不适合",
     "不声明",
-    "不做",
     "不参与",
-    "避免",
-    "not ",
-    "no ",
+    "不适合",
+    "不具有",
+    "不保证",
+    "没有",
+    "并未",
+    "从未",
     "never",
-    "cannot",
-    "without",
-    "isn't",
-    "aren't",
-    "doesn't",
-    "don't",
+    "not",
+    "no",
+)
+
+# A transition between the negator and the match cancels the exemption:
+# "不是 X 但却是 Y" still asserts Y.
+TRANSITIONS = ("但", "但是", "却", "然而", "不过", "but", "however", "yet")
+
+NEGATOR_PATTERNS = tuple(
+    re.compile(
+        (r"\b" + re.escape(negator) + r"\b") if negator.isascii() else re.escape(negator),
+        re.IGNORECASE,
+    )
+    for negator in NEGATORS
+)
+TRANSITION_PATTERNS = tuple(
+    re.compile(
+        (r"\b" + re.escape(word) + r"\b") if word.isascii() else re.escape(word),
+        re.IGNORECASE,
+    )
+    for word in TRANSITIONS
 )
 
 RESULT_TRIGGERS = (
@@ -117,11 +130,9 @@ SELF_REPORTS = {
     "PUBLIC-BENCHMARKS-INDUSTRIAL.md",
 }
 
-CLAUSE_BREAK = re.compile(r"[。！？；\n]")
-EVIDENCE_RE = re.compile(
-    r"PUBLIC-BENCHMARKS|同机|实测|PAR-2|证据|benchmark",
-    re.IGNORECASE,
-)
+# Sentence/clause separators.  English and Chinese commas and periods are
+# included so "不是 X。我们是最快的" cannot borrow the earlier negation.
+CLAUSE_BREAK = re.compile(r"[。！？；\n\r.,，]")
 
 
 class Violation:
@@ -160,8 +171,19 @@ def clause_prefix(text: str, start: int, width: int = 80) -> str:
 
 
 def is_negated(prefix: str) -> bool:
-    lowered = prefix.lower()
-    return any(negator in lowered for negator in NEGATORS)
+    """True when an allowed negator precedes the match in the same clause.
+
+    ``prefix`` is already limited to the current clause and to the 80
+    characters immediately before the match.  A transition word between the
+    negator and the match cancels the exemption, so "不是 X 但却是 Y" still
+    flags Y.
+    """
+    for pattern in NEGATOR_PATTERNS:
+        for match in pattern.finditer(prefix):
+            between = prefix[match.end() :]
+            if not any(transition.search(between) for transition in TRANSITION_PATTERNS):
+                return True
+    return False
 
 
 def check_banned(path: Path, text: str) -> list[Violation]:
@@ -171,13 +193,6 @@ def check_banned(path: Path, text: str) -> list[Violation]:
             prefix = clause_prefix(text, match.start())
             if is_negated(prefix):
                 continue
-            # "better than MiniSat" is acceptable only next to a pointer to the
-            # measured comparison; the surrounding 200 characters must carry
-            # an evidence marker.
-            if "MiniSat" in match.group(0):
-                window = text[max(0, match.start() - 200) : match.end() + 200]
-                if EVIDENCE_RE.search(window):
-                    continue
             violations.append(
                 Violation(
                     path,
@@ -276,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     if args.json:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        print(json.dumps(report, ensure_ascii=True, indent=2))
     else:
         print(f"claims audit: {len(paths)} file(s), {len(violations)} violation(s)")
         for violation in violations:
