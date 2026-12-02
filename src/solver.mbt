@@ -798,6 +798,7 @@ fn solve_internal(
   deadline~ : Deadline? = None,
   max_learnts~ : Int32 = 20_000,
   ema_alpha~ : Double = 0.0,
+  hard_max_learnts~ : Int32 = 0,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
   let trace : Array[ProofStep] = []
   let (result, stats, core) = solve_core(
@@ -808,6 +809,7 @@ fn solve_internal(
     deadline~,
     max_learnts~,
     ema_alpha~,
+    hard_max_learnts~,
   )
   (result, stats, trace, core)
 }
@@ -821,9 +823,15 @@ fn solve_core(
   deadline~ : Deadline? = None,
   max_learnts~ : Int32 = 20_000,
   ema_alpha~ : Double = 0.0,
+  hard_max_learnts~ : Int32 = 0,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   if budget < 0 {
     raise ParseError("budget 必须为非负数")
+  }
+  if hard_max_learnts < 0 {
+    raise ParseError(
+      "hard_max_learnts 必须为非负数：\{hard_max_learnts}",
+    )
   }
   if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
     raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
@@ -928,6 +936,7 @@ fn solve_core(
     stats,
     deadline~,
     max_learnts~,
+    hard_max_learnts~,
     model_max=max_var,
   )
 }
@@ -939,6 +948,7 @@ fn solve_bounded(
   deadline~ : Deadline?,
   max_learnts~ : Int32,
   ema_alpha~ : Double = 0.0,
+  hard_max_learnts~ : Int32 = 0,
 ) -> (SolveResult, Statistics) raise {
   if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
     raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
@@ -974,6 +984,7 @@ fn solve_bounded(
     deadline~,
     max_learnts~,
     ema_alpha~,
+    hard_max_learnts~,
   )
   let stats = combine_statistics(stats, search_stats)
   match result {
@@ -1163,6 +1174,7 @@ fn SearchState::search(
   initial_stats : Statistics,
   deadline~ : Deadline?,
   max_learnts~ : Int32,
+  hard_max_learnts~ : Int32 = 0,
   model_max~ : Int32,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   let ema_alpha = self.ema_alpha
@@ -1254,6 +1266,20 @@ fn SearchState::search(
           ema_alpha,
           decision_level,
         )
+        // 硬上限在加入新学习子句前检查：先按现有策略精简学习库；若锁定
+        // 子句等原因导致仍无法降到上限以下，则不加入该子句并返回 Unknown。
+        // 默认 0 关闭该路径，不改变任何既有统计与证明输出。
+        if hard_max_learnts > 0 && self.live_learnts >= hard_max_learnts {
+          let removed = self.reduce(-1, proof, hard_max_learnts)
+          stats = { ..stats, deleted_clauses: stats.deleted_clauses + removed, }
+          if self.live_learnts >= hard_max_learnts {
+            return (
+              Unknown("学习库硬上限 \{hard_max_learnts} 已到达"),
+              stats,
+              [],
+            )
+          }
+        }
         // LBD 必须在回溯清空 levels 之前计算。
         let new_lbd = clause_lbd(learnt, levels, lbd_mark, lbd_stamp)
         lbd_stamp += 1

@@ -33,17 +33,17 @@ pub fn preprocess(Array[Clause], allow_pure_literal? : Bool) -> PreprocessResult
 
 pub fn satisfies(Array[Clause], Array[Literal]) -> Bool
 
-pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double) -> (SolveResult, Statistics, Array[ProofStep]) raise
+pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics, Array[ProofStep]) raise
 
 pub fn solve_with_assumptions(Array[Clause], Array[Literal], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise
 
 pub fn solve_with_deadline(Array[Clause], deadline_ms~ : Int32, budget? : Int32, max_learnts? : Int32) -> (SolveResult, Statistics) raise
 
-pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double) -> (SolveResult, Statistics) raise
+pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics) raise
 
 pub fn solve_with_minimal_core(Array[Clause], Array[Literal], budget? : Int32, deadline? : Deadline?) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise
 
-pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool, ema_alpha? : Double) -> (SolveResult, Statistics) raise
+pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics) raise
 
 pub fn sudoku(Int32, Array[Int32]) -> Sudoku
 
@@ -126,6 +126,7 @@ pub fn Solver::learnt_clause_count(Self) -> Int32
 pub fn Solver::new(max_learnts? : Int32) -> Self
 pub fn Solver::reset(Self) -> Unit
 pub fn Solver::set_ema_alpha(Self, Double) -> Unit raise
+pub fn Solver::set_hard_max_learnts(Self, Int32) -> Unit raise
 pub fn Solver::solve(Self, assumptions? : Array[Literal], budget? : Int32, deadline? : Deadline?) -> (SolveResult, Statistics, Array[Literal]) raise
 pub fn Solver::solve_calls(Self) -> Int32
 pub fn Solver::solve_with_proof(Self, assumptions? : Array[Literal], budget? : Int32, deadline? : Deadline?) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise

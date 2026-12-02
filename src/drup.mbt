@@ -66,7 +66,13 @@ pub fn solve_with_drup(
   deadline~ : Deadline? = None,
   max_learnts~ : Int32 = 20_000,
   ema_alpha~ : Double = 0.0,
+  hard_max_learnts~ : Int32 = 0,
 ) -> (SolveResult, Statistics) raise {
+  if hard_max_learnts < 0 {
+    raise ParseError(
+      "hard_max_learnts 必须为非负数：\{hard_max_learnts}",
+    )
+  }
   if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
     raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
   }
@@ -78,6 +84,7 @@ pub fn solve_with_drup(
     deadline~,
     max_learnts~,
     ema_alpha~,
+    hard_max_learnts~,
   )
   (result, stats)
 }

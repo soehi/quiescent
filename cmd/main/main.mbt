@@ -10,6 +10,7 @@ struct Options {
   mut file : String?
   mut budget : Int32
   mut max_learnts : Int32
+  mut hard_max_learnts : Int32
   mut bounded_preprocess : Bool
   mut timeout_ms : Int32?
   mut proof : Bool
@@ -73,7 +74,7 @@ fn print_help() -> Unit raise {
     "Usage: quiescent <command> [options]\n" +
     "\n" +
     "Commands:\n" +
-    "  solve [--budget N] [--max-learnts N] [--timeout-ms N] [--bounded-preprocess] [--ema [--ema-alpha FLOAT]] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
+    "  solve [--budget N] [--max-learnts N] [--hard-max-learnts N] [--timeout-ms N] [--bounded-preprocess] [--ema [--ema-alpha FLOAT]] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
     "      Solve a DIMACS CNF file (default: stdin).\n" +
     "  sudoku [FILE|-]\n" +
     "      Solve a 9x9 sudoku (0 or blank means empty).\n" +
@@ -87,6 +88,8 @@ fn print_help() -> Unit raise {
     "Options:\n" +
     "  --budget N  Conflict budget (default: 100000)\n" +
     "  --max-learnts N  Reduction target for learned clauses (default: 20000)\n" +
+    "  --hard-max-learnts N  Hard cap on live learned clauses (default: 0 = off);\n" +
+    "              over the cap returns UNKNOWN (exit 1) instead of growing\n" +
     "  --bounded-preprocess  Enable bounded SSR and variable elimination (no proof)\n" +
     "  --timeout-ms N  Wall-clock deadline in milliseconds, including input\n" +
     "                  parsing; returns UNKNOWN (exit 1) when exhausted\n" +
@@ -453,6 +456,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
     file: None,
     budget: 100_000,
     max_learnts: 20_000,
+    hard_max_learnts: 0,
     bounded_preprocess: false,
     timeout_ms: None,
     proof: false,
@@ -489,6 +493,16 @@ fn command_solve(arguments : Array[String]) -> Command raise {
           options.max_learnts = parse_nonnegative(
             arguments[index],
             "--max-learnts",
+          )
+        }
+        "--hard-max-learnts" => {
+          index += 1
+          if index >= arguments.length() {
+            raise Failure("--hard-max-learnts requires a value")
+          }
+          options.hard_max_learnts = parse_nonnegative(
+            arguments[index],
+            "--hard-max-learnts",
           )
         }
         "--timeout-ms" => {
@@ -564,6 +578,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       deadline~,
       max_learnts=options.max_learnts,
       ema_alpha~,
+      hard_max_learnts=options.hard_max_learnts,
     )
     if flush_output() != 0 {
       raise Failure("cannot flush DRUP to stdout")
@@ -587,6 +602,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       deadline~,
       max_learnts=options.max_learnts,
       ema_alpha~,
+      hard_max_learnts=options.hard_max_learnts,
     )
   } else {
     let (result, stats) = @src.solve_without_proof(
@@ -596,6 +612,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       max_learnts=options.max_learnts,
       bounded_preprocess=options.bounded_preprocess,
       ema_alpha~,
+      hard_max_learnts=options.hard_max_learnts,
     )
     (result, stats, [])
   }

@@ -8,9 +8,9 @@
 
 | 类别 | 形态 | 典型来源 | 是求解结论吗 | 调用方处理 |
 | --- | --- | --- | --- | --- |
-| `ParseError(String)` | 公开 `suberror`，可捕获 | 调用方输入/参数非法：畸形 DIMACS、非正变量、`learnt=true`、负预算、负时限、非法数独参数、非法假设 | 否 | 修正输入；不要盲目重试；CLI 退出 `2` |
+| `ParseError(String)` | 公开 `suberror`，可捕获 | 调用方输入/参数非法：畸形 DIMACS、非正变量、`learnt=true`、负预算、负时限、负 `hard_max_learnts`、非法数独参数、非法假设 | 否 | 修正输入；不要盲目重试；CLI 退出 `2` |
 | `Failure(String)` | MoonBit 运行时错误 | CLI 选项解析、文件 I/O、stdout 写入失败；库层回调抛出的错误原样传播 | 否 | 检查环境、路径、权限、调用参数；CLI 退出 `2` |
-| `Unknown(reason)` | `SolveResult` 变体，不是异常 | 冲突预算耗尽、墙钟截止时间耗尽 | 否（未得出结论） | 提高预算/时限重试，或按失败处理；CLI 退出 `1` |
+| `Unknown(reason)` | `SolveResult` 变体，不是异常 | 冲突预算耗尽、墙钟截止时间耗尽、学习库硬上限到达 | 否（未得出结论） | 提高预算/时限/硬上限重试，或按失败处理；CLI 退出 `1` |
 | `Sat(model)` | `SolveResult` 变体 | 搜索或根层化简得到完整模型 | 是 | 先用 `satisfies` 复核；CLI 退出 `10` |
 | `Unsat` | `SolveResult` 变体 | 搜索完成或根层矛盾 | 是 | 需要第三方证据时生成 DRUP；CLI 退出 `20` |
 
@@ -23,7 +23,7 @@
 `ParseError(String)` 定义在 `src/types.mbt`，是调用方输入问题。典型触发点：
 
 - `parse_dimacs`：缺 `p cnf` 头、`cnf` 关键字错误、非法文字、整数溢出、缺少子句结束符 `0`、非法 UTF-8/BOM 等；
-- `solve` / `solve_with_assumptions` / `solve_without_proof` / `solve_with_drup` / `Solver::solve`：`budget < 0`、子句 `learnt=true`、变量编号非正、假设变量非正；
+- `solve` / `solve_with_assumptions` / `solve_without_proof` / `solve_with_drup` / `Solver::solve`：`budget < 0`、子句 `learnt=true`、变量编号非正、假设变量非正；`solve` / `solve_without_proof` / `solve_with_drup` 的 `hard_max_learnts < 0`，以及 `Solver::set_hard_max_learnts(cap)` 的 `cap < 0`；
 - `make_deadline`：`milliseconds < 0`；
 - `preprocess`、`Solver::add_clause` / `add_literals`、`encode_sudoku`：输入契约不满足。
 
@@ -47,14 +47,16 @@ CLI 的通用 `catch` 分支把错误格式化为 `quiescent: error: Failure: <�
 
 ### 2.3 `Unknown(reason)`
 
-`Unknown` 不是异常，是 `SolveResult` 的第三个变体。当前实现产生两类原因：
+`Unknown` 不是异常，是 `SolveResult` 的第三个变体。当前实现产生三类原因：
 
 | 原因字符串 | 触发条件 |
 | --- | --- |
 | `冲突预算 <budget> 已耗尽` | 冲突数超过 `budget` |
 | `墙钟截止时间 <milliseconds> ms 已用完` | `Deadline` 到期 |
+| `学习库硬上限 <cap> 已到达` | `hard_max_learnts > 0`，加入新学习子句前存活条数已达上限，精简后仍无法降到上限以下 |
 
 - `budget = 0` 跳过预处理，并禁止冲突搜索；根层即可判定的公式仍可直接返回 `Sat` / `Unsat`，否则首次非根层冲突后返回 `Unknown`。
+- 硬上限只在使用方显式设置 `hard_max_learnts > 0`（或 `Solver::set_hard_max_learnts`）时生效；默认 `0` 不产生该原因。触发时该冲突的新学习子句不加入，DRUP 输出停留在中间行，不输出最终空子句。
 - 墙钟截止时间使用单调时钟，结果依赖机器速度；同一预算与输入下 `Unknown` 字符串是稳定的，但跨机器不保证。
 - `Unknown` 不是错误：不要映射为 `ParseError`，也不要当作 `Unsat`。
 
@@ -75,7 +77,7 @@ CLI 的通用 `catch` 分支把错误格式化为 `quiescent: error: Failure: <�
 | 退出码 | 触发条件 | 状态输出去向 | stderr 形态 |
 | --- | --- | --- | --- |
 | `0` | 帮助、版本、`encode` 成功 | 帮助/版本/DIMACS 文本到 stdout | 通常为空 |
-| `1` | 求解结果为 `Unknown`（预算或 `--timeout-ms` 耗尽） | 非 `--drup` 时 `UNKNOWN: <reason>` 到 stdout；`--drup` 时到 stderr | 空或 `UNKNOWN: ...` |
+| `1` | 求解结果为 `Unknown`（预算、`--timeout-ms` 或 `--hard-max-learnts` 耗尽） | 非 `--drup` 时 `UNKNOWN: <reason>` 到 stdout；`--drup` 时到 stderr | 空或 `UNKNOWN: ...` |
 | `2` | `ParseError`、`Failure`、用法错误、I/O 错误 | stdout 通常为空 | `quiescent: error: <ParseError 消息>` 或 `quiescent: error: Failure: <消息>` |
 | `10` | 求解结果为 `Sat` | `SAT`、`v ...`、统计（受 `--quiet` / `--json` 影响） | 通常为空 |
 | `20` | 求解结果为 `Unsat` | `UNSAT`、统计；`--drup` 时 stdout 是证书流 | 通常为空 |
@@ -95,6 +97,8 @@ CLI 的通用 `catch` 分支把错误格式化为 `quiescent: error: Failure: <�
 | 预算耗尽 | 返回 `Unknown("冲突预算 N 已耗尽")` | 退出 `1`，非 `--drup` 时 stdout 打印 `UNKNOWN: ...` | 提高预算重试；或把“未知”传给上游，不要当作 UNSAT |
 | 负 deadline | `make_deadline(-1)` 抛 `ParseError("墙钟截止时间必须为非负数")` | `solve --timeout-ms -1` 在选项解析阶段以 `Failure: invalid --timeout-ms value '-1': expected a non-negative integer` 退出 `2` | 调用前校验毫秒数非负；CLI 用户修正参数 |
 | deadline 到期 | 返回 `Unknown("墙钟截止时间 N ms 已用完")` | 退出 `1`；`--drup` 时 `UNKNOWN: ...` 到 stderr | 增大时限重试；对延迟敏感场景同时保留冲突预算 |
+| 负硬上限 | `solve` / `solve_without_proof` / `solve_with_drup` 抛 `ParseError("hard_max_learnts 必须为非负数：-1")`；`Solver::set_hard_max_learnts(-1)` 同样抛出且不改变设置 | `solve --hard-max-learnts -1` 在选项解析阶段以 `Failure: invalid --hard-max-learnts value '-1': expected a non-negative integer` 退出 `2` | 调用前校验 `hard_max_learnts >= 0`；CLI 用户修正参数 |
+| 学习库硬上限到达 | 返回 `Unknown("学习库硬上限 N 已到达")`，不加入触发冲突的新学习子句 | 退出 `1`；非 `--drup` 时 stdout 打印 `UNKNOWN: ...`；`--drup` 输出无最终空子句 | 调大 `hard_max_learnts`、`clear_learnts` / `reset` 后重试，或把“未知”传给上游 |
 | DIMACS 畸形 | `parse_dimacs` 抛 `ParseError`，消息含行、列、字节偏移 | stderr 为 `quiescent: error: line L, column C (byte offset B): ...`，退出 `2` | 修正 CNF 输入；不要用同一输入重试；检查头、文字与每行结尾 `0` |
 | 文件 I/O | 库层由调用方自行读文件，阅读错误由调用方负责 | `cannot open input ...` / `cannot read input`，`Failure` 前缀，退出 `2` | 检查路径、权限、编码；CLI 用户修正文件名 |
 | 选项/命令错误 | 不进入库层 | `Failure: unknown solve option ...`、`Failure: unknown command ...`，退出 `2` | 修正调用命令；不要在服务端把这类错误重试为求解失败 |

@@ -1,6 +1,6 @@
 # quiescent 公共 API 参考
 
-本文逐符号说明 `soehi/quiescent/src` 的公开 API。覆盖对象是 `docs/api-baseline.txt` 中的 55 个公开符号：20 个顶层函数、1 个 `suberror`、9 个 `struct`、2 个 `enum`，以及 `CnfBuilder` 的 10 个公开方法和 `Solver` 的 13 个公开方法。每个符号都有独立小节，代码块中的签名逐字取自基线；参数名、默认值与语义取自源码与测试。
+本文逐符号说明 `soehi/quiescent/src` 的公开 API。覆盖对象是 `docs/api-baseline.txt` 中的 56 个公开符号：20 个顶层函数、1 个 `suberror`、9 个 `struct`、2 个 `enum`，以及 `CnfBuilder` 的 10 个公开方法和 `Solver` 的 14 个公开方法。每个符号都有独立小节，代码块中的签名逐字取自基线；参数名、默认值与语义取自源码与测试。
 
 版本：`0.9.0-rc1`。本文只描述既有行为，不新增 API、不改变运行时。
 
@@ -11,7 +11,7 @@
 - 子句中的重复文字按首次出现顺序去重；同时含 `x` 与 `¬x` 的重言子句被静默删除。
 - `Sat(model)` 是完整模型：模型覆盖 `1..max_var` 的每个变量，并能满足原始输入的全部子句。求解器在返回前内部复核（`validate_model`），失败属于内部错误并抛出 `ParseError`。
 - `Unsat` 是求解结论；如需第三方可复核的证据，使用 `solve_with_drup` 或 CLI `solve --drup` 生成 DRUP 证书。`solve` 返回的 `Array[ProofStep]` 只是教学轨迹，不是可交付检查器的证书。
-- `Unknown(reason)` 表示搜索因冲突预算或墙钟截止时间停止，未得出结论。`reason` 是稳定可读字符串；确定性承诺只覆盖同一预算与同一输入下的字符串。
+- `Unknown(reason)` 表示搜索因冲突预算、墙钟截止时间或学习库硬上限停止，未得出结论。`reason` 是稳定可读字符串；确定性承诺只覆盖同一预算、同一硬上限与同一输入下的字符串。
 - `ParseError` 表示调用方输入问题（畸形 DIMACS、非正变量、`learnt=true`、负预算、负时限、非法数独参数等）；其他 `Failure` 表示 I/O、回调或环境错误。CLI 把两者都映射为退出码 `2`。
 - `ema_alpha` 是可选确定性 EMA 活动度系数：默认 `0.0` 表示经典 VSIDS；`0 < alpha <= 1` 时按 `(1 - alpha) * activity + alpha` 更新，不读取墙钟、随机源或哈希迭代顺序。非法值（负数、大于 1、NaN）抛出 `ParseError`。假设求解与最小核心入口不接受该参数。
 
@@ -23,15 +23,16 @@
 | --- | --- | --- |
 | `Sat(model)` | 找到满足全部原始子句的完整模型 | 可再用 `satisfies` 独立复核 |
 | `Unsat` | 已证明不可满足 | 需要证据时改用 `solve_with_drup` |
-| `Unknown(reason)` | 冲突预算或墙钟耗尽，未得出结论 | 提高预算/时限重试，或按失败处理 |
+| `Unknown(reason)` | 冲突预算、墙钟或学习库硬上限耗尽，未得出结论 | 提高预算/时限/硬上限重试，或按失败处理 |
 
 ### 2.2 `ParseError`、`Failure` 与 `Unknown`
 
 - `ParseError(String)` 是可捕获的公开 `suberror`。消息面向调用方，DIMACS 解析错误包含行、列与字节偏移。
 - `Failure(String)` 是 MoonBit 运行时错误，用于 CLI 的 I/O、参数解析、stdout 写入失败等；库层也可能把回调抛出的错误原样传播。
-- `Unknown(String)` 不是异常。当前实现会产生两类消息：
+- `Unknown(String)` 不是异常。当前实现会产生三类消息：
   - 冲突预算耗尽：`冲突预算 <budget> 已耗尽`；
-  - 墙钟耗尽：`墙钟截止时间 <milliseconds> ms 已用完`。
+  - 墙钟耗尽：`墙钟截止时间 <milliseconds> ms 已用完`；
+  - 学习库硬上限到达：`学习库硬上限 <cap> 已到达`。仅当调用方设置 `hard_max_learnts > 0` 时可能出现；此时该冲突产生的新学习子句不被加入。
 - 内部异常路径（冲突分析失败、模型复核失败等）会抛出 `ParseError`，正常输入不应触发；出现时应视为求解器缺陷而非输入问题。
 
 ### 2.3 CLI 退出码映射
@@ -39,7 +40,7 @@
 | 退出码 | 触发条件 |
 | --- | --- |
 | `0` | 帮助、版本、`encode` 成功等非求解成功路径 |
-| `1` | 求解结果为 `Unknown`（冲突预算或 `--timeout-ms` 耗尽） |
+| `1` | 求解结果为 `Unknown`（冲突预算、`--timeout-ms` 或 `--hard-max-learnts` 耗尽） |
 | `2` | 参数、输入、DIMACS 解析、I/O 或其他错误（`ParseError` / `Failure`） |
 | `10` | 求解结果为 `Sat` |
 | `20` | 求解结果为 `Unsat` |
@@ -58,6 +59,7 @@
 
 - `budget`（默认 `100_000`）按冲突次数计量，是确定性上限；`stats.conflicts > budget` 时返回 `Unknown`。`budget = 0` 时跳过预处理并禁止冲突搜索；根层即可判定的公式仍可能直接返回 `Sat` / `Unsat`。
 - `deadline` 使用单调时钟，单位毫秒，结果依赖机器速度。检查是尽力而为的：冲突路径每约 256 次、决策路径每约 4096 次、预处理每约 1024 个工作单元检查一次。已经完成的根层 UNSAT 或 SAT 模型仍会返回。
+- `hard_max_learnts`（默认 `0`）是学习库硬上限。`0` 关闭；正数表示存活学习子句（含锁定子句、单元与二值子句）的上限。加入新学习子句前若已达上限，先按现有策略精简；精简后仍达到上限则返回 `Unknown("学习库硬上限 <cap> 已到达")`，且不加入该子句。它独立于软目标 `max_learnts`，默认路径的统计、DRUP 输出与增量状态逐字节不变。
 - `solve_with_deadline` 从函数进入时开始计时；需要覆盖输入读取与解析时，先构造 `make_deadline`，再把 `deadline~` 传给各求解入口（CLI `--timeout-ms` 即采用后者）。
 
 ## 3. 顶层函数
@@ -375,14 +377,14 @@ let ok = @src.satisfies(
 **签名**：
 
 ```moonbit
-pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double) -> (SolveResult, Statistics, Array[ProofStep]) raise
+pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics, Array[ProofStep]) raise
 ```
 
-**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度。
+**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度；`hard_max_learnts` 默认 `0`（关闭），正数为存活学习子句硬上限。
 
-**返回值**：`(result, stats, proof)`。`proof` 在 UNSAT 时以 `Final` 结束，并包含求解过程中学到的子句（`Add`）；它不是可交付 DRUP 检查器的证书。
+**返回值**：`(result, stats, proof)`。`proof` 在 UNSAT 时以 `Final` 结束，并包含求解过程中学到的子句（`Add`）；它不是可交付 DRUP 检查器的证书。硬上限触发 `Unknown` 时不产生 `Final`。
 
-**错误/Unknown 语义**：`learnt=true`、变量非正、预算为负、`ema_alpha` 非法（负数、大于 1、NaN）抛出 `ParseError`。冲突预算耗尽返回 `Unknown("冲突预算 N 已耗尽")`；墙钟耗尽返回 `Unknown("墙钟截止时间 N ms 已用完")`。返回 `Sat` 前内部复核模型。实现细节见源码 `src/solver.mbt`。
+**错误/Unknown 语义**：`learnt=true`、变量非正、预算为负、`hard_max_learnts` 为负、`ema_alpha` 非法（负数、大于 1、NaN）抛出 `ParseError`。冲突预算耗尽返回 `Unknown("冲突预算 N 已耗尽")`；墙钟耗尽返回 `Unknown("墙钟截止时间 N ms 已用完")`；已达硬上限且精简后仍无法降到上限以下返回 `Unknown("学习库硬上限 N 已到达")`，且该次冲突的新学习子句不加入。返回 `Sat` 前内部复核模型。实现细节见源码 `src/solver.mbt`。
 
 **最小示例**：
 
@@ -453,14 +455,14 @@ let (result, stats) = @src.solve_with_deadline(clauses, deadline_ms=100)
 **签名**：
 
 ```moonbit
-pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double) -> (SolveResult, Statistics) raise
+pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics) raise
 ```
 
-**参数**：原始子句；`emit` 接收每条 DRUP 行（新增子句、`d ` 删除行、最终 `0\n`）；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度，CLI 的 `--ema --drup` 会把它传给本入口。
+**参数**：原始子句；`emit` 接收每条 DRUP 行（新增子句、`d ` 删除行、最终 `0\n`）；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度，CLI 的 `--ema --drup` 会把它传给本入口；`hard_max_learnts` 默认 `0`（关闭），正数为硬上限。
 
 **返回值**：`(result, stats)`。仅 `Unsat` 的输出是完整证书；`Sat` / `Unknown` 可能留下不完整中间行，不得作为 UNSAT 证据。证书应使用原始输入子句检查。
 
-**错误/Unknown 语义**：`emit` 抛出的错误会中止求解并原样传给调用方；`ema_alpha` 非法（负数、大于 1、NaN）或其余输入错误抛出 `ParseError`。超时/预算耗尽返回 `Unknown`，且不会输出最终空子句。
+**错误/Unknown 语义**：`emit` 抛出的错误会中止求解并原样传给调用方；`hard_max_learnts` 为负、`ema_alpha` 非法（负数、大于 1、NaN）或其余输入错误抛出 `ParseError`。超时/预算耗尽或硬上限触发返回 `Unknown`，且不会输出最终空子句；硬上限路径可能先输出精简删除行。
 
 **最小示例**：
 
@@ -506,14 +508,14 @@ let (result, stats, _, core) = @src.solve_with_minimal_core(
 **签名**：
 
 ```moonbit
-pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool, ema_alpha? : Double) -> (SolveResult, Statistics) raise
+pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics) raise
 ```
 
-**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`bounded_preprocess` 默认 `false`。为 `true` 且 `budget > 0` 时追加有界 SSR/BVE，并在 SAT 时重建模型；`ema_alpha` 默认 `0.0`，启用规则同 `solve`，并贯穿有界预处理后的搜索。
+**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`bounded_preprocess` 默认 `false`。为 `true` 且 `budget > 0` 时追加有界 SSR/BVE，并在 SAT 时重建模型；`ema_alpha` 默认 `0.0`，启用规则同 `solve`，并贯穿有界预处理后的搜索；`hard_max_learnts` 默认 `0`（关闭），正数为硬上限，同样贯穿两条路径。
 
 **返回值**：`(result, stats)`。默认路径仍执行 proof-safe 根层单元传播；`bounded_preprocess=true` 只适用于无假设、无证书的一次性求解。
 
-**错误/Unknown 语义**：输入错误抛出 `ParseError`；预算/墙钟耗尽返回 `Unknown`。`budget < 0` 时 `bounded_preprocess` 分支不会执行（该分支要求 `budget > 0`），函数直接进入无证明求解路径并先抛出 `ParseError`。`budget > 0` 且启用有界预处理时，预处理若已得出 `Sat` / `Unsat` 会提前返回；有界预处理超时通过 `Unknown` 返回，统计可能只覆盖已完成的阶段。实现细节见源码 `src/solver.mbt`。
+**错误/Unknown 语义**：输入错误或 `hard_max_learnts` 为负抛出 `ParseError`；预算/墙钟耗尽或学习库硬上限触发返回 `Unknown`。`budget < 0` 时 `bounded_preprocess` 分支不会执行（该分支要求 `budget > 0`），函数直接进入无证明求解路径并先抛出 `ParseError`。`budget > 0` 且启用有界预处理时，预处理若已得出 `Sat` / `Unsat` 会提前返回；有界预处理超时通过 `Unknown` 返回，统计可能只覆盖已完成的阶段。实现细节见源码 `src/solver.mbt`。
 
 **最小示例**：
 
@@ -1028,7 +1030,7 @@ match result {
 
 ### `Solver`
 
-**用途**：增量求解器，跨调用保留根层传播、watch 表、学习子句、VSIDS 或可选确定性 EMA 活动度与相位。
+**用途**：增量求解器，跨调用保留根层传播、watch 表、学习子句、VSIDS 或可选确定性 EMA 活动度与相位；可选学习库硬上限。
 
 **签名**：
 
@@ -1218,9 +1220,9 @@ let learnt = solver.learnt_clause_count()
 pub fn Solver::new(max_learnts? : Int32) -> Self
 ```
 
-**参数**：`max_learnts` 默认 `20_000`；负值取消限制。它是精简目标而非硬内存上限。
+**参数**：`max_learnts` 默认 `20_000`；负值取消限制。它是精简目标而非硬内存上限；硬上限由 `set_hard_max_learnts` 单独设置，默认 `0`（关闭）。
 
-**返回值**：空公式、空学习库的新 `Solver`。
+**返回值**：空公式、空学习库的新 `Solver`，硬上限为 `0`。
 
 **错误/Unknown 语义**：不抛异常。
 
@@ -1242,7 +1244,7 @@ pub fn Solver::reset(Self) -> Unit
 
 **参数**：无。
 
-**返回值**：`Unit`；恢复为新建状态，`solve_calls` 也归零；`max_learnts` 与 `ema_alpha` 配置保留。
+**返回值**：`Unit`；恢复为新建状态，`solve_calls` 也归零；`max_learnts`、`hard_max_learnts` 与 `ema_alpha` 配置保留。
 
 **错误/Unknown 语义**：不抛异常。
 
@@ -1275,6 +1277,29 @@ let solver = @src.new_solver()
 solver.set_ema_alpha(0.25) // 或 0.0 关闭
 ```
 
+### `Solver::set_hard_max_learnts`
+
+**用途**：设置增量求解器的学习库硬上限。
+
+**签名**：
+
+```moonbit
+pub fn Solver::set_hard_max_learnts(Self, Int32) -> Unit raise
+```
+
+**参数**：`cap`。`0` 关闭硬上限（默认）；正数表示存活学习子句（含锁定子句、单元与二值子句）的上限。加入新学习子句前若已达上限，先按现有策略精简；精简后仍达到上限则本次求解返回 `Unknown("学习库硬上限 <cap> 已到达")`，且不加入该子句，学习条数不会因学习继续增长。软目标 `max_learnts` 不受影响。
+
+**返回值**：`Unit`；设置在 `clear_learnts` / `reset` 后保留，可在两次求解之间收紧或放宽。
+
+**错误/Unknown 语义**：`cap < 0` 抛出 `ParseError`，当前设置不变。已经积累的学习子句不会被立即删除；下一次需要加入新学习子句时才会按上限精简。
+
+**最小示例**：
+
+```moonbit
+let solver = @src.new_solver()
+solver.set_hard_max_learnts(1_000) // 0 表示关闭
+```
+
 ### `Solver::solve`
 
 **用途**：在当前公式上求解。
@@ -1289,7 +1314,7 @@ pub fn Solver::solve(Self, assumptions? : Array[Literal], budget? : Int32, deadl
 
 **返回值**：`(result, stats, core)`。`assumptions` 为空时等价于普通可满足性检查；UNSAT 时 `core` 是导致冲突的假设子集（不保证最小，空集表示原公式本身 UNSAT）。`stats` 是本次调用统计，不含之前的调用。
 
-**错误/Unknown 语义**：假设变量非正、预算为负抛出 `ParseError`。预算/墙钟耗尽返回 `Unknown` 且 `core` 为空。跨调用保留学习库；每次结束撤销假设与非根层决策。
+**错误/Unknown 语义**：假设变量非正、预算为负抛出 `ParseError`。预算/墙钟耗尽或学习库硬上限触发返回 `Unknown` 且 `core` 为空。跨调用保留学习库；每次结束撤销假设与非根层决策。
 
 **最小示例**：
 

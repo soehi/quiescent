@@ -19,12 +19,12 @@
 
 公开入口：
 
-- `solve(clauses, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep])`
+- `solve(clauses, budget~, deadline~, hard_max_learnts~)` → `(SolveResult, Statistics, Array[ProofStep])`
 - `solve_with_assumptions(clauses, assumptions, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
-- `solve_without_proof(clauses, budget~, deadline~, max_learnts~, bounded_preprocess~)` → `(SolveResult, Statistics)`
+- `solve_without_proof(clauses, budget~, deadline~, max_learnts~, bounded_preprocess~, hard_max_learnts~)` → `(SolveResult, Statistics)`
 - `solve_with_deadline(clauses, deadline_ms~, budget~)` → `(SolveResult, Statistics)`
-- `solve_with_drup(clauses, emit~, budget~, deadline~)` → `(SolveResult, Statistics)`
-- `Solver::new(max_learnts~)` 与 `Solver::solve(assumptions~, budget~, deadline~)` → 增量求解；`add_clause` 累积公式，搜索状态跨调用复用，见 `docs/INTEGRATION.md` 5.1
+- `solve_with_drup(clauses, emit~, budget~, deadline~, hard_max_learnts~)` → `(SolveResult, Statistics)`
+- `Solver::new(max_learnts~)`、`Solver::set_hard_max_learnts(cap)` 与 `Solver::solve(assumptions~, budget~, deadline~)` → 增量求解；`add_clause` 累积公式，搜索状态跨调用复用，见 `docs/INTEGRATION.md` 5.1
 - `make_deadline(milliseconds~)` → `Deadline`
 - `satisfies(clauses, model)` → `Bool`，独立复核 SAT 模型
 - `solve_with_minimal_core(clauses, assumptions, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
@@ -74,6 +74,7 @@ watch 数组的顺序由子句加入顺序与传播时的移动顺序决定，�
    - 若 `decision_level == 0`：返回 `Unsat`（假设模式下核心为空集）。
    - 超过 `budget`：返回 `Unknown`。
    - `analyze` 做 first-UIP，得到学习子句与回溯层。
+   - 若 `hard_max_learnts > 0` 且存活学习子句数已达上限：先精简；仍达到上限则返回 `Unknown("学习库硬上限 N 已到达")`，本冲突的学习子句不加入。
    - 回溯到目标层，学习子句入队。
    - 达到重启阈值则 restart；达到精简阈值则精简学习库。
 3. 无冲突：
@@ -169,5 +170,6 @@ better(a, b) = activity[a] > activity[b]
 - 增量求解（`src/incremental.mbt`）跨调用保留根层传播结果、watch 表、学习子句、VSIDS 活动度与相位，每次调用撤销假设和非根层决策；并行搜索与 inprocessing 未实现；公开实例集评测见 `docs/BENCHMARKS.md` 第 8 节、`docs/PUBLIC-BENCHMARKS.md` 与 `docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md`。
 - 已实现递归子句最小化、LBD 窗口重启、proof-safe 根层预处理、有界 SSR / 变量消去、学习库条数目标与可选 EMA 活动度；EMA 默认关闭，公开入口边界为 `solve` / `solve_without_proof` / `solve_with_drup` 带 `ema_alpha~`，CLI 为 `--ema` / `--ema-alpha` 与 `Solver::set_ema_alpha`；`solve_with_deadline`、假设求解与最小核心不带 EMA。常驻 inprocessing 未实现；纯文字消除默认关闭。
 - `max_learnts` 是精简目标而非硬上限：正在作为根层赋值原因的子句会被锁定，实际存活可能短暂超出目标，`peak_learnt_clauses` 报告真实瞬时峰值。
+- `hard_max_learnts` 是可选硬上限（默认 `0` 关闭）：加入新学习子句前检查存活条数（锁定/单元/二值子句计入），达到上限先精简，仍无法降到上限以下则返回 `Unknown` 且不加入该子句；因此存活学习子句不会因学习继续增长。一次性入口与 CLI `--hard-max-learnts` 可用，增量入口用 `Solver::set_hard_max_learnts`。默认路径的统计、DRUP 输出与增量状态不变。
 - `ProofStep` 保留教学轨迹语义。无假设求解可通过 `solve_with_drup` 流式生成 UNSAT 证书，由独立的 RUP 检查器对照原始 CNF 验证。
 - 不声明工业级性能、可扩展性或与商业求解器的对比结论。

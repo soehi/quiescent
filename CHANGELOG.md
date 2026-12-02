@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 学习库硬上限：`solve` / `solve_without_proof` / `solve_with_drup` 新增可选 `hard_max_learnts? : Int32 = 0`，新增 `Solver::set_hard_max_learnts(cap)`，CLI 新增 `--hard-max-learnts N`。`0` 关闭并逐字节保持现有行为；正数表示存活学习子句（含锁定/单元/二值子句）硬上限，加入新学习子句前先精简，仍达到上限则返回 `Unknown("学习库硬上限 N 已到达")` 且不加入该子句。负数在库层抛 `ParseError`，CLI 退出 `2`。软目标 `max_learnts` 语义不变。
+
+### 文档
+
+- 同步 `docs/API.md`（56 个公开符号）、`docs/api-baseline.txt`、`docs/INTEGRATION.md`、`docs/arch.md`、`ARCHITECTURE.md`、`docs/ERRORS.md` 的资源边界与错误分类。
+
 ## [0.9.0-rc1] - 2026-12-02
 
 v0.9.0 的预发布候选（release candidate）。功能面与 0.5.0 相同，不新增或修改公开 API，求解行为与统计不变；本条目汇总自 0.5.0 起已合入的能力，并如实列出尚存的阻塞项。

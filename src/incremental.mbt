@@ -9,6 +9,7 @@ pub struct Solver {
   priv mut cumulative : Statistics
   priv mut known_unsat : Bool
   priv max_learnts : Int32
+  priv mut hard_max_learnts : Int32
   priv mut calls : Int32
   /// 确定性 EMA 活动度系数；0.0 表示使用经典 VSIDS。
   priv mut ema_alpha : Double
@@ -26,9 +27,22 @@ pub fn Solver::new(max_learnts~ : Int32 = 20_000) -> Solver {
     cumulative: empty_statistics(),
     known_unsat: false,
     max_learnts,
+    hard_max_learnts: 0,
     calls: 0,
     ema_alpha: 0.0,
   }
+}
+
+///|
+/// 设置学习库硬上限。`cap=0` 关闭硬上限（默认）；正数表示存活学习子句
+/// （含锁定子句）达到该条数后，加入新学习子句前先精简，仍无法降到上限
+/// 以下则本次求解返回 `Unknown` 且不加入该子句。负数抛出 `ParseError`，
+/// 不改变当前设置。软目标 `max_learnts` 不受影响。
+pub fn Solver::set_hard_max_learnts(self : Solver, cap : Int32) -> Unit raise {
+  if cap < 0 {
+    raise ParseError("hard_max_learnts 必须为非负数：\{cap}")
+  }
+  self.hard_max_learnts = cap
 }
 
 ///|
@@ -154,6 +168,7 @@ fn Solver::search_pending(
     initial_stats,
     deadline~,
     max_learnts=self.max_learnts,
+    hard_max_learnts=self.hard_max_learnts,
     model_max~,
   )
   state.cancel_to_root()

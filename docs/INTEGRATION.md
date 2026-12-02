@@ -120,6 +120,7 @@ fn incremental_check(rules : Array[@src.Clause]) -> Unit raise {
 
 - `add_clause` 只接受 `learnt=false` 的原始子句，变量编号从 1 开始；重言式与重复文字在求解时归一化。
 - 学习子句跨调用持久化，`max_learnts` 是精简目标（负值取消限制）。正在作为根层赋值原因的子句会被锁定，因此存活条数可能短暂超过目标；`peak_learnt_clauses` 报告真实瞬时峰值，`learnt_clause_count` 报告本次调用结束后的存活条数。
+- 需要承诺内存上限时调用 `Solver::set_hard_max_learnts(cap)` 设置硬上限（`cap=0` 关闭，默认）。达到上限后加入新学习子句前先精简，仍无法降到上限以下则本次 `solve` 返回 `Unknown("学习库硬上限 <cap> 已到达")`，不加入该子句；锁定/单元/二值子句计入上限。设置跨 `clear_learnts` / `reset` 保留，可随后调大再继续；`cap<0` 抛 `ParseError` 且不改变设置。一次性入口对应参数为 `hard_max_learnts`，CLI 为 `--hard-max-learnts N`。
 - 跨调用保留根层 trail、watch 表、学习子句、VSIDS 活动度与相位；每次调用结束时撤销假设和非根层决策。追加子句会复用现有根层赋值并只传播新子句。
 - 若内部搜索抛出错误，`Solver` 会丢弃学习库以避免只更新了一半的 watch 表；调用方应把该次求解视为失败。
 - 一旦根层判定原公式不可满足，`solve` 直接返回 `Unsat` 且统计为零，`is_known_unsat` 为真；`reset` 清除该状态。
@@ -159,8 +160,8 @@ python scripts\check_drup.py examples\bench\php_7_6.cnf proof.drup
 
 ## 7. 观测指标
 
-- `Statistics`：决策、传播、冲突、重启、累计学习、累计删除、存活学习子句峰值。`peak_learnt_clauses` 是学习库内存占用的代理指标。
-- CLI 的 `c memory peak_rss_kb=N`：整个进程的峰值常驻内存，来自操作系统，仅原生 CLI 提供。
+- `Statistics`：决策、传播、冲突、重启、累计学习、累计删除、存活学习子句峰值。`peak_learnt_clauses` 是学习库内存占用的代理指标；设置 `hard_max_learnts` 后峰值不会超过该上限（锁定/单元/二值子句也计入），超限时返回 `Unknown` 而不是继续增长。
+- CLI 的 `c memory peak_rss_kb=N`：整个进程的峰值常驻内存，来自操作系统，仅原生 CLI 提供。学习库硬上限只约束存活学习子句条数，不是字节级内存配额；公式本体、watch 表与 trail 的内存另行计算。
 - `solve --json`：单行结果、模型、统计与峰值内存，适合日志与流水线消费；与 `--proof`、`--drup` 互斥。
 
 示例：

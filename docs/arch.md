@@ -35,7 +35,7 @@ quiescent 是 MoonBit 实现的单线程顺序 CDCL SAT 求解器。工业化目
 - `parse_dimacs`、`format_dimacs`、`literal`、`make_clause`、`make_learnt_clause`、`satisfies`
 - `CnfBuilder`、`sudoku` / `encode_sudoku`、`n_queens` / `encode_n_queens`、`preprocess`、`make_deadline`
 
-结果契约：`Sat(model)` 必须能被 `satisfies(clauses, model)` 复核；`Unsat` 需要外部证据时走 `solve_with_drup`；`Unknown(reason)` 表示预算或墙钟耗尽；`ParseError` 表示调用方输入问题，其他 `Failure` 表示环境或 I/O 错误。
+结果契约：`Sat(model)` 必须能被 `satisfies(clauses, model)` 复核；`Unsat` 需要外部证据时走 `solve_with_drup`；`Unknown(reason)` 表示预算、墙钟或学习库硬上限耗尽；`ParseError` 表示调用方输入问题，其他 `Failure` 表示环境或 I/O 错误。
 
 ## 4. 数据结构与确定性
 
@@ -92,7 +92,7 @@ python -I -B scripts\bench_public.py --manifest [MANIFEST] --budget 100000 --tim
 
 - 单线程、顺序搜索；无并行、无 GPU、无分布式。
 - 无常驻 inprocessing；`bounded_preprocess` 只用于无假设、无证书的一次性求解。
-- `max_learnts` 是精简目标而非硬内存上限；根层原因子句会被锁定。
+- `max_learnts` 是精简目标而非硬内存上限；根层原因子句会被锁定。可选 `hard_max_learnts`（默认 `0` 关闭）提供真正的存活学习子句硬上限：达到上限时先精简，仍无法降到上限以下则返回 `Unknown`，不加入新子句；锁定/单元/二值子句同样计入上限。
 - 公开工业基准当前为 52 个 SAT Competition 2005–2011 工业/应用实例；5 秒上限下多数为 `UNKNOWN`，报告如实保留。
 - `moonc v1.0.0-rc1` 的 `Array[String].join` 在 native release 下崩溃，影响 release 模式测试驱动；release CLI 与可执行程序不受影响。
 - UNSAT 证书是 DRUP（DRAT 的子集），由 `scripts/check_drup.py` 与 PyPI `dratify` 验证；尚未接入 `drat-trim` 的 CI 矩阵。
