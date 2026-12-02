@@ -1,0 +1,154 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "soehi/quiescent/src"
+
+import {
+  "moonbitlang/core/bench",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn encode_n_queens(NQueens) -> (Array[Clause], Int32)
+
+pub fn encode_sudoku(Sudoku) -> (Array[Clause], Int32) raise
+
+pub fn format_dimacs(Array[Clause], Int32) -> String
+
+pub fn literal(Int32, negated? : Bool) -> Literal
+
+pub fn make_clause(Array[Literal]) -> Clause
+
+pub fn make_deadline(milliseconds~ : Int32) -> Deadline raise
+
+pub fn make_learnt_clause(Array[Literal]) -> Clause
+
+pub fn minimize_assumptions(Array[Clause], Array[Literal], budget? : Int32, deadline? : Deadline?) -> (Array[Literal], Statistics) raise
+
+pub fn n_queens(Int32) -> NQueens
+
+pub fn new_solver(max_learnts? : Int32) -> Solver
+
+pub fn parse_dimacs(String) -> Array[Clause] raise
+
+pub fn preprocess(Array[Clause], allow_pure_literal? : Bool) -> PreprocessResult raise
+
+pub fn satisfies(Array[Clause], Array[Literal]) -> Bool
+
+pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32) -> (SolveResult, Statistics, Array[ProofStep]) raise
+
+pub fn solve_with_assumptions(Array[Clause], Array[Literal], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise
+
+pub fn solve_with_deadline(Array[Clause], deadline_ms~ : Int32, budget? : Int32, max_learnts? : Int32) -> (SolveResult, Statistics) raise
+
+pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32) -> (SolveResult, Statistics) raise
+
+pub fn solve_with_minimal_core(Array[Clause], Array[Literal], budget? : Int32, deadline? : Deadline?) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise
+
+pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool) -> (SolveResult, Statistics) raise
+
+pub fn sudoku(Int32, Array[Int32]) -> Sudoku
+
+// Errors
+#derive(@debug.Debug)
+pub suberror ParseError {
+  ParseError(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Clause {
+  literals : Array[Literal]
+  learnt : Bool
+}
+
+pub struct CnfBuilder {
+  mut num_variables : Int32
+  clauses : Array[Clause]
+}
+pub fn CnfBuilder::add(Self, Array[Literal]) -> Unit
+pub fn CnfBuilder::add_clause(Self, Array[Literal]) -> Unit
+pub fn CnfBuilder::at_least_one(Self, Array[Literal]) -> Unit
+pub fn CnfBuilder::at_most_one(Self, Array[Literal]) -> Unit
+pub fn CnfBuilder::build(Self) -> (Array[Clause], Int32)
+pub fn CnfBuilder::exactly_one(Self, Array[Literal]) -> Unit
+pub fn CnfBuilder::iff(Self, Literal, Literal) -> Unit
+pub fn CnfBuilder::imply(Self, Literal, Literal) -> Unit
+pub fn CnfBuilder::new() -> Self
+pub fn CnfBuilder::new_variable(Self) -> Int32
+
+pub struct Deadline {
+  start : @bench.Timestamp
+  limit_us : Double
+  milliseconds : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Literal {
+  variable : Int32
+  negated : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct NQueens {
+  size : Int32
+}
+
+pub struct PreprocessResult {
+  clauses : Array[Clause]
+  assignments : Array[Literal]
+  unsat : Bool
+  removed_clauses : Int32
+  removed_literals : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub enum ProofStep {
+  Add(Array[Literal])
+  Final
+}
+
+#derive(Eq, @debug.Debug)
+pub enum SolveResult {
+  Sat(Array[Literal])
+  Unsat
+  Unknown(String)
+}
+
+pub struct Solver {
+  // private fields
+}
+pub fn Solver::add_clause(Self, Clause) -> Unit raise
+pub fn Solver::add_literals(Self, Array[Literal]) -> Unit raise
+pub fn Solver::clause_count(Self) -> Int32
+pub fn Solver::clear_learnts(Self) -> Unit
+pub fn Solver::cumulative_statistics(Self) -> Statistics
+pub fn Solver::is_known_unsat(Self) -> Bool
+pub fn Solver::learnt_clause_count(Self) -> Int32
+pub fn Solver::new(max_learnts? : Int32) -> Self
+pub fn Solver::reset(Self) -> Unit
+pub fn Solver::solve(Self, assumptions? : Array[Literal], budget? : Int32, deadline? : Deadline?) -> (SolveResult, Statistics, Array[Literal]) raise
+pub fn Solver::solve_calls(Self) -> Int32
+pub fn Solver::solve_with_proof(Self, assumptions? : Array[Literal], budget? : Int32, deadline? : Deadline?) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise
+
+#derive(Eq, @debug.Debug)
+pub struct Statistics {
+  decisions : Int32
+  propagations : Int32
+  conflicts : Int32
+  restarts : Int32
+  learnt_clauses : Int32
+  deleted_clauses : Int32
+  peak_learnt_clauses : Int32
+  preprocessed_clauses : Int32
+  preprocessed_literals : Int32
+  eliminated_variables : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Sudoku {
+  size : Int32
+  givens : Array[Int32]
+}
+
+// Type aliases
+
+// Traits

@@ -33,6 +33,18 @@ jobs:
       - name: Check types and warnings
         run: moon check --deny-warn
 
+      - name: Check public API baseline
+        shell: bash
+        run: |
+          # Some Windows images expose a non-functional python3 alias, so probe it first.
+          if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys' >/dev/null 2>&1; then
+            py=python3
+          else
+            py=python
+          fi
+          # The script runs `moon info` itself and compares the result with docs/api-baseline.txt.
+          "$py" -I -B scripts/check_api.py --check
+
       - name: Check formatting
         shell: bash
         run: |

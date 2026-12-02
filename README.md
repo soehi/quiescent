@@ -23,3 +23,24 @@ moon test
 ```
 
 `--proof` 用于观察学习过程，`--drup` 用于独立验证 UNSAT。证书验收命令见 [演示文档](docs/DEMO.md)。
+
+## 版本与 API 兼容政策（SemVer）
+
+公开 API 指 `moon info` 为 `soehi/quiescent/src` 生成的 `src/pkg.generated.mbti` 中的全部 `pub` 符号与完整签名。可提交的冻结快照为 [docs/api-baseline.txt](docs/api-baseline.txt)，由 `scripts/check_api.py` 对照，并作为 CI 门禁。
+
+- **1.x 兼容承诺**：不删除公开符号，不修改公开签名，不改变既有语义。结论、模型可复核性、统计语义与错误分类属于公开契约。
+- **弃用**：公开符号标记弃用后至少保留一个 minor 周期，并在文档与 [CHANGELOG.md](CHANGELOG.md) 中给出替代入口；只有新的 major 版本才允许移除。
+- **版本号**：新增 API 为 minor，向后兼容的修复、文档与性能改进为 patch；破坏性变更只能出现在新的 major（0.x 阶段为新的 minor）。
+- **0.x 阶段**：允许破坏性变更，但每次破坏性变更必须写入 [CHANGELOG.md](CHANGELOG.md) 对应版本条目，并同步更新 API 基线。当前版本 `0.4.0`。
+- **CI 门禁**：CI 执行 `moon info && python -I -B scripts/check_api.py --check`；当前公开面与基线出现新增、删除或签名变化时构建失败。
+
+本地校验与维护命令：
+
+```bash
+python -I -B scripts/check_api.py --check           # 默认行为，对照基线
+python -I -B scripts/check_api.py --update          # 有意变更后接受当前公开面
+python -I -B scripts/check_api.py --baseline PATH   # 对照指定基线文件
+python -I -B scripts/check_api.py --skip-generate   # 复用已有 mbti，不执行 moon info
+```
+
+有意变更公开 API 时，先改源码，再运行 `--update`，审阅 `docs/api-baseline.txt` 的 diff，并在 CHANGELOG 中记录；基线变更与源码变更放在同一个提交。
