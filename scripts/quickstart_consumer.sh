@@ -1,9 +1,25 @@
 #!/usr/bin/env bash
 # Create a clean MoonBit consumer, install quiescent from mooncakes, and run
 # one SAT and one UNSAT check. Intended to finish in under ten minutes.
+#
+# Environment:
+#   QUIESCENT_VERSION       quiescent version to install (default: 0.4.0)
+#   QUIESCENT_CONSUMER_DIR  fixed base directory; each run creates a fresh
+#                           project-<timestamp>-<pid> under it and keeps the
+#                           base plus all previous projects
+#   QUIESCENT_MOON_HOME     if non-empty, exported as MOON_HOME (MoonBit
+#                           registry/cache root)
+#   TMPDIR                  parent for the default mktemp base directory
+#   QUIESCENT_KEEP_CONSUMER if 1, keep the default mktemp base on success
 set -euo pipefail
 
+trap 'status=$?; echo "quickstart failed (exit $status) at: $BASH_COMMAND" >&2; exit $status' ERR
+
 VERSION="${QUIESCENT_VERSION:-0.4.0}"
+if [[ -n "${QUIESCENT_MOON_HOME:-}" ]]; then
+  export MOON_HOME="$QUIESCENT_MOON_HOME"
+fi
+
 if [[ -n "${QUIESCENT_CONSUMER_DIR:-}" ]]; then
   BASE="$QUIESCENT_CONSUMER_DIR"
   CREATED_TEMP=0
@@ -11,7 +27,8 @@ else
   BASE="$(mktemp -d "${TMPDIR:-/tmp}/quiescent-consumer.XXXXXX")"
   CREATED_TEMP=1
 fi
-WORKDIR="$BASE/project"
+RUN_ID="$(date +%s)-$$"
+WORKDIR="$BASE/project-$RUN_ID"
 KEEP="${QUIESCENT_KEEP_CONSUMER:-0}"
 
 cleanup() {
@@ -70,10 +87,26 @@ fn main raise {
 EOF
 
 moon build --target native >/dev/null
+set +e
 output="$(moon run cmd/main --target native 2>&1)"
+code=$?
+set -e
 printf '%s\n' "$output"
-grep -q 'SAT: 1 assignments' <<<"$output"
-grep -q 'UNSAT after 1 conflicts' <<<"$output"
+if (( code != 0 )); then
+  exit "$code"
+fi
+
+expect_line() {
+  local needle="$1"
+  local label="$2"
+  if ! grep -q -- "$needle" <<<"$output"; then
+    printf '%s\n' "$output"
+    echo "missing expected ${label} line: ${needle}" >&2
+    exit 1
+  fi
+}
+expect_line 'SAT: 1 assignments' 'SAT'
+expect_line 'UNSAT after 1 conflicts' 'UNSAT'
 
 elapsed=$((SECONDS - start))
 echo "elapsed_s=$elapsed"

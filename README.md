@@ -24,7 +24,21 @@
 moon add soehi/quiescent@0.4.0
 ```
 
-干净消费项目的 SAT/UNSAT 演练见 [scripts/quickstart_consumer.sh](scripts/quickstart_consumer.sh)。
+在消费包的 `moon.pkg` 中加入 `import { "soehi/quiescent/src" }`，然后最小用法如下：
+
+```moonbit
+fn check(cnf : String) -> Unit raise {
+  let clauses = @src.parse_dimacs(cnf)
+  let (result, stats) = @src.solve_without_proof(clauses)
+  match result {
+    @src.Sat(model) => println("SAT: \{model.length()} assignments")
+    @src.Unsat => println("UNSAT after \{stats.conflicts} conflicts")
+    @src.Unknown(reason) => println("UNKNOWN: \{reason}")
+  }
+}
+```
+
+`check("p cnf 1 1\n1 0\n")` 应打印 SAT 行，`check("p cnf 1 2\n1 0\n-1 0\n")` 应打印 UNSAT 行。干净消费项目的 SAT/UNSAT 演练见 [scripts/quickstart_consumer.sh](scripts/quickstart_consumer.sh)。
 
 ```bash
 moon run cmd/main -- queens 4
