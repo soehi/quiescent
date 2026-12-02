@@ -1,0 +1,30 @@
+name: API
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api-surface:
+    name: API baseline and test coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up MoonBit
+        uses: hustcer/setup-moonbit@618b32d610fecdbe9069cefcc01b7bcdb03ede29 # v1.26
+        with:
+          version: latest
+
+      - name: Regenerate package interface
+        run: moon info
+
+      - name: Check public API baseline
+        run: python -I -B scripts/check_api.py --check
+
+      - name: Check API test coverage
+        run: python -I -B scripts/api_test_coverage.py --baseline docs/api-baseline.txt --tests src
