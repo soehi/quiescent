@@ -522,3 +522,79 @@ python -I -B scripts/bench_public.py `
 ```
 
 复现公开 52（缓存 `_build/sc` 可用时）：按 `scripts/sat_competition_manifest.json` 中 `year <= 2011` 的 52 条记录生成绝对路径 manifest，再以同一 `bench_public.py` 参数运行。本轮 52 个文件全部存在且 SHA-256 校验通过，没有用缺失缓存或伪造记录填充。
+
+## 12. PERF-07 大实例吞吐剖面与 no-change 结论
+
+执行基线 HEAD `be735b5`（工作树仅新增 `graph/` 未跟踪目录，源码未改）。本节记录固定 10 实例（`examples/bench/industrial/manifest.json` 前 10 条）的剖面、候选优化实验，以及按契约第 4 条回退代码的依据。**最终 `src/solver.mbt`、`src/dimacs.mbt` 均未修改，公开 API、结论、模型、确定性与证书语义不变，版本仍为 0.9.0-rc1。**
+
+### 12.1 固定 10 实例剖面（budget=100000，timeout=5，repetitions=3×3 批，墙钟为批次中位数）
+
+| 实例 | 结论 | 冲突 | 传播 | 决策 | 墙钟 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| coloring_sat_n60_k3_s1 | sat | 0 | 4 | 2 | 14.78 |
+| coloring_sat_n60_k3_s2 | sat | 2 | 9 | 5 | 14.79 |
+| coloring_sat_n60_k3_s3 | sat | 0 | 6 | 4 | 14.85 |
+| coloring_sat_n60_k3_s4 | sat | 0 | 5 | 3 | 14.43 |
+| coloring_unsat_n60_k3_s101 | unsat | 7 | 15 | 7 | 14.57 |
+| coloring_unsat_n60_k3_s102 | unsat | 7 | 15 | 7 | 13.54 |
+| coloring_unsat_n60_k3_s103 | unsat | 7 | 15 | 7 | 14.29 |
+| coloring_unsat_n60_k3_s104 | unsat | 7 | 15 | 7 | 13.49 |
+| php_6_5 | unsat | 147 | 320 | 172 | 12.97 |
+| php_7_6 | unsat | 641 | 1425 | 783 | 23.97 |
+
+三批统计完全一致：`conflicts=818`、`deterministic=30/30`、无 timeout/error。原始报告为 `_build/graph-evidence/PERF-07/profile-before-{1,2,3}.json`。
+
+阶段拆解（仓库外临时副本插桩 `@bench.monotonic_clock_start/end`，非工作树代码；5–7 次中位数，单位 µs）：
+
+| 实例 | 规范化 | 预处理 | 建 watch | 搜索 | 其中传播 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| coloring_sat_n60_k3_s1 | 580 | 17 | 239 | 249 | 97 |
+| coloring_unsat_n60_k3_s101 | 651 | 18 | 239 | 205 | 53 |
+| php_6_5 | 30 | 4 | 18 | 1053 | 714 |
+| php_7_6 | 57 | 4 | 24 | 11467 | 9806 |
+| php_8_7（诊断，非门禁集） | 71 | 5 | 36 | 183882 | 163759 |
+
+关键事实：
+
+- 空/单子句 CNF 的进程墙钟下限为 11.4–11.9 ms；10 实例中 9 个的规范化+搜索合计仅约 0.8–1.1 ms，**墙钟由约 11.5 ms 的进程启动主导**（预算 0 与完整求解墙钟几乎相同）。
+- DIMACS 解析约 1.1 ms/22 KB（coloring），解析+规范化合计约 4% 的进程墙钟。
+- `php_7_6` 是唯一搜索可观（约 11.5 ms）的实例，其中 `propagate` 占搜索 86%（9806/11467 µs）；`php_8_7` 同构，传播占 89%。
+- `propagate`/`add_watch` 的 watch 表类型被 151 个测试直接以 `@hashmap.HashMap[Int32, Array[Int32]]` 构造并传参（`src/solver_wbtest.mbt`），不能改为数组索引而不破坏测试契约，因此不做无数据支撑的 watch 存储重构。
+
+### 12.2 候选优化实验（已回退）
+
+唯一数据支撑的局部候选：`normalize_clauses` 对长度 ≤16 的子句用 O(k²) 线性扫描判重/重言，替代每个子句分配一个 `HashMap`；输出与哈希路径逐字一致。在仓库外临时副本验证后，因固定 10 实例无可复现墙钟改善而回退。
+
+实测（`bench_public.py --cli`，同一 manifest/budget/timeout，repetitions=3，基线与候选交错 3 批）：
+
+| 批次 | 基线 10 实例中位数之和 ms | 候选 ms | 差 |
+| --- | ---: | ---: | ---: |
+| 1 | 150.38 | 150.65 | +0.18% |
+| 2 | 146.85 | 151.18 | +2.95% |
+| 3 | 152.95 | 149.79 | -2.07% |
+| 中位数 | 150.38 | 150.65 | **+0.27 ms（+0.18%）** |
+
+候选仅在 1/3 批更快，方向和幅度均落在批次级系统噪声内；所有批次的 `status`/`conflicts` 与基线完全一致（`conflicts=818`）。另做 6 批逐次交错对照，候选 5/6 批更快、中位数 -1.18%，但该幅度同样无法由顺序正式批次复现。
+
+合成大 CNF（budget=0，隔离解析+规范化+建 watch）上候选确实更快：5 万子句 139.0→126.9 ms（-8.7%），20 万子句 444.9→396.2 ms（-11%）。但这只说明规范化阶段可加速，**在契约固定的 10 实例上规范化仅约 0.6 ms/实例（约占墙钟 4%），收益被约 11.5 ms 启动开销与噪声淹没，达不到“可复现墙钟改善”**。
+
+### 12.3 结论与证据
+
+按契约第 4 条：固定 10 实例未出现可复现墙钟改善，且不存在冲突/结论回归，因此**回退全部代码改动，保留 no-change 结论**；不发布新版、不改 API/版本、未触碰 `docs/api-baseline.txt`。最终验收命令在回退后的工作树退出 0（151/151 测试，`GATE PASS instances=10 unchanged=10 ... regressed=0`）。
+
+- 剖面原始报告：`_build/graph-evidence/PERF-07/profile-before-{1,2,3}.json`、`profile-after-{1,2,3}.json`
+- 阶段拆解：`_build/graph-evidence/PERF-07/phase-decompose.txt`、`core-profile.txt`、`internal-profile.txt`
+- 候选 A/B：`_build/graph-evidence/PERF-07/official-before-after.txt`、`paired-batches.txt`、`normalize-ab.txt`、`normalize-abc.txt`、`normalize-large.txt`
+- 门禁与测试：`_build/graph-evidence/PERF-07/bench-gate-after.txt`、`acceptance-after-revert.txt`、`moon-test-after.txt`
+
+复现剖面：
+
+```powershell
+moon build --target native --release
+python -I -B scripts/bench_public.py `
+  --manifest examples/bench/industrial/manifest.json --limit 10 `
+  --budget 100000 --timeout 5 --repetitions 3 --skip-minisat `
+  --json _build/graph-evidence/PERF-07/profile-before-1.json
+python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json `
+  --manifest examples/bench/industrial/manifest.json --tolerance 0.05 --limit 10
+```
