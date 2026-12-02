@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build release artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up MoonBit
+        uses: hustcer/setup-moonbit@618b32d610fecdbe9069cefcc01b7bcdb03ede29 # v1.26
+        with:
+          version: latest
+
+      - name: Verify tag matches moon.mod version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' moon.mod | head -n 1)"
+          if [[ -z "$version" ]]; then
+            echo "::error::unable to read version from moon.mod"
+            exit 1
+          fi
+          if [[ "$tag" != "$version" ]]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match moon.mod version ${version}"
+            exit 1
+          fi
+          echo "tag ${GITHUB_REF_NAME} matches moon.mod version ${version}"
+
+      - name: Check types and warnings
+        run: moon check --deny-warn
+
+      - name: Test native
+        run: moon test --target native
+
+      - name: Build native release CLI
+        run: moon build --target native --release
+
+      - name: Build wasm-gc release
+        run: moon build --target wasm-gc --release
+
+      - name: Stage release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          native=_build/native/release/build/cmd/main/main
+          if [[ ! -x "$native" ]]; then
+            native=_build/native/release/build/cmd/main/main.exe
+          fi
+          if [[ ! -f "$native" ]]; then
+            echo "::error::native CLI not found under _build/native/release/build/cmd/main"
+            exit 1
+          fi
+          cp "$native" dist/quiescent
+          chmod 755 dist/quiescent
+          dist/quiescent --version
+          set +e
+          dist/quiescent solve examples/formula.cnf
+          solve_status=$?
+          set -e
+          if [[ "$solve_status" -ne 20 ]]; then
+            echo "::error::expected UNSAT exit 20 from smoke solve, got $solve_status"
+            exit 1
+          fi
+          # cmd/main is native-only, so moon build emits wasm-gc .core files for the
+          # library package instead of a linked module. Link the checked build into a
+          # standalone wasm-gc library and export its public entry points.
+          mapfile -t core_files < <(find _build/wasm-gc/release/build/.mooncakes/moonbitlang/core -name '*.core' | sort)
+          if [[ ${#core_files[@]} -eq 0 ]]; then
+            echo "::error::wasm-gc runtime core files not found"
+            exit 1
+          fi
+          moonc link-core -target wasm-gc -main soehi/quiescent/src \
+            -exported_functions 'format_dimacs:format_dimacs,parse_dimacs:parse_dimacs,new_solver:new_solver,satisfies:satisfies' \
+            -o dist/quiescent.wasm "${core_files[@]}" _build/wasm-gc/release/build/src/src.core
+          (cd dist && sha256sum quiescent quiescent.wasm > SHA256SUMS)
+          tarball="dist/quiescent-${GITHUB_REF_NAME}.tar.gz"
+          tar -czf "$tarball" -C dist quiescent quiescent.wasm SHA256SUMS
+          cat dist/SHA256SUMS
+          tar -tzvf "$tarball"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: quiescent-${{ github.ref_name }}
+          path: |
+            dist/quiescent-${{ github.ref_name }}.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
