@@ -1,0 +1,7 @@
+import {
+  "soehi/quiescent/src",
+}
+
+supported_targets = "-all+wasm-gc"
+
+pkgtype(kind: "executable")

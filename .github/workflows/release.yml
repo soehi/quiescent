@@ -78,20 +78,17 @@ jobs:
             echo "::error::expected UNSAT exit 20 from smoke solve, got $solve_status"
             exit 1
           fi
-          # cmd/main is native-only, so moon build emits wasm-gc .core files for the
-          # library package instead of a linked module. Link the checked build into a
-          # standalone wasm-gc library and export its public entry points.
-          mapfile -t core_files < <(find _build/wasm-gc -path '*/moonbitlang/core/*' -name '*.core' | sort)
-          if [[ ${#core_files[@]} -eq 0 ]]; then
-            echo "::group::wasm-gc core candidates"
-            find _build/wasm-gc -name '*.core' | sort | head -40
+          # cmd/main is native-only; cmd/wasm_smoke is the wasm-gc executable
+          # that `moon build` links against the toolchain core automatically.
+          wasm="_build/wasm-gc/release/build/cmd/wasm_smoke/wasm_smoke.wasm"
+          if [[ ! -f "$wasm" ]]; then
+            echo "::group::wasm-gc artifacts"
+            find _build/wasm-gc -name '*.wasm' | sort | head -40
             echo "::endgroup::"
-            echo "::error::wasm-gc runtime core files not found"
+            echo "::error::wasm-gc smoke artifact not found"
             exit 1
           fi
-          moonc link-core -target wasm-gc -main soehi/quiescent/src \
-            -exported_functions 'format_dimacs:format_dimacs,parse_dimacs:parse_dimacs,new_solver:new_solver,satisfies:satisfies' \
-            -o dist/quiescent.wasm "${core_files[@]}" _build/wasm-gc/release/build/src/src.core
+          cp "$wasm" dist/quiescent.wasm
           (cd dist && sha256sum quiescent quiescent.wasm > SHA256SUMS)
           tarball="dist/quiescent-${GITHUB_REF_NAME}.tar.gz"
           tar -czf "$tarball" -C dist quiescent quiescent.wasm SHA256SUMS
