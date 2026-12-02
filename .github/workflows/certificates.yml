@@ -40,35 +40,13 @@ jobs:
           test -x _build/drat-trim-src/drat-trim
           _build/drat-trim-src/drat-trim 2>&1 | head -n 1 || true
 
-      - name: Write verification matrices
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          out = Path("_build/certificates")
-          out.mkdir(parents=True, exist_ok=True)
-          formula = "examples/formula.cnf"
-          php_7_6 = "examples/bench/php_7_6.cnf"
-          php_8_7 = "examples/bench/industrial/php/php_8_7.cnf"
-          unit = {"path": php_8_7, "name": "php_8_7_unit", "unit_clause": True}
-          internal = [{"path": formula}, {"path": php_7_6}, {"path": php_8_7}, unit]
-          drat_trim = [{"path": formula}, {"path": php_7_6}, {"path": php_8_7}, unit]
-          (out / "internal.json").write_text(
-              json.dumps({"instances": internal}, indent=2) + "\n", encoding="utf-8"
-          )
-          (out / "drat-trim.json").write_text(
-              json.dumps({"instances": drat_trim}, indent=2) + "\n", encoding="utf-8"
-          )
-          PY
-
+      # Both checkers read the same checked-in matrix.  Entries declare their
+      # applicability with the "checkers" field; the script skips the rest.
       - name: Verify UNSAT certificates with internal checker
         run: |
           python -I -B scripts/verify_certificates.py \
             --checker internal \
-            --matrix _build/certificates/internal.json \
-            --budget 1000000 \
-            --timeout 120 \
+            --matrix scripts/cert_matrix.json \
             --workdir _build/certificates/internal-artifacts \
             --keep
 
@@ -77,9 +55,7 @@ jobs:
           export PATH="$PWD/_build/drat-trim-src:$PATH"
           python -I -B scripts/verify_certificates.py \
             --checker drat-trim \
-            --matrix _build/certificates/drat-trim.json \
-            --budget 1000000 \
-            --timeout 120 \
+            --matrix scripts/cert_matrix.json \
             --workdir _build/certificates/drat-trim-artifacts \
             --keep
 

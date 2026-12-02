@@ -1,0 +1,73 @@
+{
+  "instances": [
+    {
+      "name": "formula_baseline",
+      "path": "examples/formula.cnf",
+      "expected": "unsat",
+      "checkers": ["internal", "drat-trim"]
+    },
+    {
+      "name": "php_7_6_baseline",
+      "path": "examples/bench/php_7_6.cnf",
+      "expected": "unsat",
+      "budget": 1000000,
+      "timeout": 120,
+      "checkers": ["internal", "drat-trim"]
+    },
+    {
+      "name": "php_8_7_unit",
+      "path": "examples/bench/industrial/php/php_8_7.cnf",
+      "expected": "unsat",
+      "unit_clause": true,
+      "budget": 1000000,
+      "timeout": 120,
+      "checkers": ["internal", "drat-trim"]
+    },
+    {
+      "name": "php_8_7_max_learnts_100",
+      "path": "examples/bench/industrial/php/php_8_7.cnf",
+      "expected": "unsat",
+      "max_learnts": 100,
+      "require_deletions": true,
+      "budget": 1000000,
+      "timeout": 120,
+      "checkers": ["internal", "drat-trim"]
+    },
+    {
+      "name": "bounded_preprocess_rejected",
+      "path": "examples/bench/php_7_6.cnf",
+      "expected_exit": 2,
+      "bounded_preprocess": true,
+      "checkers": ["internal"]
+    },
+    {
+      "name": "budget_zero_unknown",
+      "path": "examples/bench/php_7_6.cnf",
+      "expected_exit": 1,
+      "budget": 0,
+      "checkers": ["internal"]
+    },
+    {
+      "name": "timeout_zero_unknown",
+      "path": "examples/bench/php_7_6.cnf",
+      "expected_exit": 1,
+      "timeout": 0,
+      "checkers": ["internal"]
+    },
+    {
+      "name": "sat_no_certificate",
+      "path": "examples/formula_sat.cnf",
+      "expected": "sat",
+      "expected_exit": 10,
+      "checkers": ["internal"]
+    },
+    {
+      "name": "forged_certificate_rejected",
+      "path": "examples/bench/php_7_6.cnf",
+      "forged": "truncate",
+      "budget": 1000000,
+      "timeout": 120,
+      "checkers": ["internal"]
+    }
+  ]
+}

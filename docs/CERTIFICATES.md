@@ -7,9 +7,9 @@
 - quiescent 的 `solve --drup` 输出 **DRUP** 证书。DRUP 是 DRAT 的子集：只使用 RUP 新增和子句删除，不使用 RAT 新增。
 - 只有 CLI 退出码 `20`（UNSAT）才可能产生有效证书。脚本 `scripts/verify_certificates.py` 只在退出码 `20` 时把证书写入 `.drup` 并交给检查器。
 - 退出码 `10`（SAT）不要求证书；退出码 `1`（UNKNOWN，含预算/墙钟耗尽）和退出码 `0` 一律不产生有效证书。
-- 任一实例的证书被拒绝、结果与预期不符、或求解器超时/UNKNOWN，脚本以 `1` 退出。
+- 任一证书被拒绝、求解器退出码与预期不符（含未预期的 UNKNOWN/超时）、出现未预期证书、或检查器接受伪造证书，脚本以 `1` 退出。
 - 外部检查器可执行文件缺失时，脚本以 `2` 退出并打印明确原因。
-- CI 在 Linux 上构建固定 commit 的 `drat-trim`，对 `examples/formula.cnf`、PHP(7,6)、PHP(8,7) 和 PHP(8,7)+单元子句变体做第三方验证；internal 检查器同时覆盖同一组实例。
+- CI 在 Linux 上构建固定 commit 的 `drat-trim`。internal 与 drat-trim 都直接读取仓库内的 `scripts/cert_matrix.json`，按每个用例的 `checkers` 字段过滤：internal 覆盖全部 9 个用例（4 个正向 + 5 个负向），drat-trim 覆盖 4 个正向用例（`examples/formula.cnf`、PHP(7,6)、PHP(8,7)+单元子句变体、PHP(8,7) `max_learnts=100`）。负向用例包括 `--bounded-preprocess` 拒绝、`--budget 0`/`--timeout-ms 0` UNKNOWN、SAT 无证书、伪造/截断证书拒绝。
 
 ## 2. 证书格式
 
@@ -51,42 +51,67 @@ python -I -B scripts/verify_certificates.py \
 | --- | --- |
 | `--checker internal\|dratify\|drat-trim` | 检查器，默认 `internal` |
 | `--instance CNF` | 可重复；与 `--matrix` 可叠加 |
-| `--matrix JSON` | 批量实例与预期结果 |
+| `--matrix JSON` | 批量用例、检查器适用性与预期结果；按当前 `--checker` 过滤 |
 | `--cli PATH` | 覆盖 native release CLI |
 | `--budget N` | 传给 `solve --budget`，默认 `100000` |
 | `--timeout SECONDS` | 每个实例的求解墙钟上限；同时传给 `--timeout-ms` 并作为子进程兜底超时 |
 | `--workdir DIR` | 证书、求解器输出、检查器日志与 `summary.json` 的目录 |
 | `--keep` | 保留 `--workdir` 中的产物；否则临时目录在结束时删除 |
 
-脚本退出码：`0` 全部通过；`1` 证书失败、结果不符、UNKNOWN/超时；`2` 参数错误、CLI 缺失、外部检查器缺失。
+脚本退出码：`0` 全部适用用例通过（含负向用例观察到预期拒绝）；`1` 证书失败、退出码与预期不符、出现未预期证书、或检查器接受伪造证书；`2` 参数错误、CLI 缺失、外部检查器缺失。
 
 ### 3.3 matrix 格式
 
 ```json
 {
   "instances": [
-    {"path": "examples/bench/php_7_6.cnf"},
     {
-      "path": "examples/bench/industrial/php/php_8_7.cnf",
-      "name": "php_8_7_unit",
-      "unit_clause": true,
-      "budget": 1000000,
-      "timeout": 120
+      "name": "formula_baseline",
+      "path": "examples/formula.cnf",
+      "expected": "unsat",
+      "checkers": ["internal", "drat-trim"]
     },
     {
-      "path": "examples/formula_sat.cnf",
-      "expected": "sat"
+      "name": "php_8_7_max_learnts_100",
+      "path": "examples/bench/industrial/php/php_8_7.cnf",
+      "max_learnts": 100,
+      "require_deletions": true,
+      "budget": 1000000,
+      "timeout": 120,
+      "checkers": ["internal", "drat-trim"]
+    },
+    {
+      "name": "budget_zero_unknown",
+      "path": "examples/bench/php_7_6.cnf",
+      "budget": 0,
+      "expected_exit": 1,
+      "checkers": ["internal"]
+    },
+    {
+      "name": "forged_certificate_rejected",
+      "path": "examples/bench/php_7_6.cnf",
+      "forged": "truncate",
+      "checkers": ["internal"]
     }
   ]
 }
 ```
 
 - `path`：CNF 路径，相对当前工作目录。
-- `expected`：`unsat`（默认）、`sat` 或 `any`。`sat`/`any` 接受退出码 `10` 且不生成证书；UNKNOWN 始终失败。
+- `expected`：`unsat`（默认）、`sat` 或 `any`。默认 `unsat` 要求退出码 `20` 并校验证书；`sat` 要求退出码 `10` 且不产生证书；`any` 接受 `10` 或 `20`。
+- `expected_exit`：显式指定期望的 CLI 退出码，覆盖由 `expected` 推导出的 `20`/`10`。负向用例用它声明 `1`（UNKNOWN）或 `2`（参数拒绝）。
 - `name`：报告与产物文件名使用。
 - `unit_clause`：脚本在 `--workdir` 内生成临时变体，不新增仓库实例。生成规则是变量数 `+1`、子句数 `+1`，并追加单元子句 `{新变量} 0`。
-- `certificate`：跳过求解，直接校验已有证书。用于回归和负向测试，此时不允许 `expected=sat` 或 `unit_clause=true`。
-- `budget`、`timeout`：覆盖命令行默认值。
+- `certificate`：跳过求解，直接校验已有证书。用于回归；此时不允许 `expected=sat`、`unit_clause=true` 或 `expected_exit`。
+- `budget`、`timeout`：覆盖命令行默认值；`timeout` 同时传给 `--timeout-ms` 并作为子进程兜底超时。
+- `checkers`：该用例适用的检查器列表，取值为 `internal`、`drat-trim`、`dratify`。当前 `--checker` 不在列表中时脚本打印 `[SKIP]`；缺省视为全部三种。正向 PHP 用例同时标记 `internal` 与 `drat-trim`。
+- `max_learnts`：传给 `solve --max-learnts`。PHP(8,7) 的 `max_learnts=100` 用例用于证明学习库删除路径仍产出可验证证书。
+- `bounded_preprocess`：传入 `--bounded-preprocess`。矩阵中用于断言与 `--drup` 组合被拒绝（配合 `expected_exit: 2`）。
+- `extra_args`：字符串列表，追加到求解命令；与上列专用字段等价，可用于传入其他 CLI 选项。
+- `forged`：`truncate` 或 `corrupt`。脚本先对 `path` 实例生成有效证书，再在 `--workdir` 内删除最终空子句或把其替换为非空子句，要求 internal 检查器拒绝。该用例只允许 `checkers: ["internal"]`，伪造证书只在临时/证据目录生成，不提交进仓库。
+- `require_deletions`：为 `true` 时要求证书至少包含一行 `d ... 0`；否则该用例失败。
+
+负向语义：只有观察到预期的 CLI 拒绝/UNKNOWN（退出码与 `expected_exit` 匹配）**且**没有完整证书时才记为 PASS。退出码不符、负向用例意外产生以空子句结尾的证书、或 internal 检查器接受 `forged` 证书，都会让整次运行以 `1` 退出。
 
 ### 3.4 三种检查器
 
@@ -147,7 +172,7 @@ PHP(8,7) 的单元变体在 `--workdir` 内生成，用于覆盖根层化简、�
 ```bash
 python -I -B scripts/verify_certificates.py \
   --checker drat-trim \
-  --matrix _build/certificates/drat-trim.json \
+  --matrix scripts/cert_matrix.json \
   --workdir _build/certificates/artifacts \
   --keep
 ```
@@ -158,8 +183,8 @@ python -I -B scripts/verify_certificates.py \
 
 | 检查器 | 版本/标识 | 状态 |
 | --- | --- | --- |
-| `scripts/check_drup.py` | 仓库 `0.4.0` 工作树 | 已验证：PHP(7,6)、PHP(8,7)、PHP(8,7)+单元变体、`examples/formula.cnf` 均通过 |
-| `drat-trim` | commit `2e3b2dc0ecf938addbd779d42877b6ed69d9a985`（2024-11-25） | 本地已验证（2026-12-02）：以 GCC 15.2.0 从该 commit 的 `drat-trim.c` 构建，PHP(7,6)、PHP(8,7)、PHP(8,7)+单元变体均输出 `s VERIFIED`。Windows/MSYS2 本地构建需 `-Dgetc_unlocked=getc`，Linux CI 使用上游 Makefile。GitHub Actions 尚未实际运行，CI 状态为未验证 |
+| `scripts/check_drup.py` | 仓库 `0.4.0` 工作树 | 已验证：`examples/formula.cnf`、PHP(7,6)、PHP(8,7)、PHP(8,7)+单元变体、PHP(8,7) `max_learnts=100`（14909 additions / 14808 deletions）均通过 |
+| `drat-trim` | commit `2e3b2dc0ecf938addbd779d42877b6ed69d9a985`（2024-11-25） | 本地已验证（2026-12-02）：以 GCC 15.2.0 从该 commit 的 `drat-trim.c` 构建，`scripts/cert_matrix.json` 的 4 个正向用例（`examples/formula.cnf`、PHP(7,6)、PHP(8,7)+单元变体、PHP(8,7) `max_learnts=100`）均输出 `s VERIFIED`，证据 `_build/graph-evidence/TRUST-02/drat-trim-matrix.log`。Windows/MSYS2 本地构建需 `-Dgetc_unlocked=getc`，Linux CI 使用上游 Makefile。GitHub Actions 尚未实际运行，CI 状态为未验证 |
 | `dratify` | PyPI `0.1.11`（Apache-2.0） | 未验证：本地未安装，也没有 `dratify` 可执行文件；已验证“缺失时退出 2 且提示清晰”。仓库既有 `ci.yml` 通过其 Python API 验证 PHP(7,6)，与本脚本的 `--checker dratify` 路径不同 |
 
 `drat-trim` 的 commit 由以下命令取得并写死在工作流：
@@ -182,23 +207,30 @@ git ls-remote https://github.com/marijnheule/drat-trim.git HEAD
 
 1. `moon build --target native --release`。
 2. `git clone` drat-trim，`git checkout --detach "$DRAT_TRIM_COMMIT"`，`make drat-trim`，并确认产物可执行。
-3. 运行时生成两个矩阵 JSON（不新增仓库实例文件）。
-4. internal 检查器验证四个实例。
-5. drat-trim 验证 `examples/formula.cnf`、PHP(7,6)、PHP(8,7) 和 PHP(8,7)+单元变体。
-6. 验证 `--checker dratify` 在可执行文件缺失时退出 `2` 且提示包含 `checker 'dratify' executable not found on PATH`。
+3. internal 检查器读取 `scripts/cert_matrix.json`，运行全部 9 个用例（4 个正向 + 5 个负向）。
+4. drat-trim 读取同一 `scripts/cert_matrix.json`，按 `checkers` 过滤后运行 4 个正向用例。
+5. 验证 `--checker dratify` 在可执行文件缺失时退出 `2` 且提示包含 `checker 'dratify' executable not found on PATH`。
 
-| 实例 | internal | drat-trim |
+| 用例 | internal | drat-trim |
 | --- | --- | --- |
 | `examples/formula.cnf` | 是 | 是 |
 | `examples/bench/php_7_6.cnf` | 是 | 是 |
-| `examples/bench/industrial/php/php_8_7.cnf` | 是 | 是 |
 | PHP(8,7) + 临时单元子句 | 是 | 是 |
+| PHP(8,7) `max_learnts=100`（证明确有删除行） | 是 | 是 |
+| `--bounded-preprocess` 拒绝（退出 2，无证书） | 是 | 否（仅 internal） |
+| `--budget 0` UNKNOWN（退出 1，无证书） | 是 | 否（仅 internal） |
+| `--timeout-ms 0` UNKNOWN（退出 1，无证书） | 是 | 否（仅 internal） |
+| SAT 实例不产证书 | 是 | 否（仅 internal） |
+| 伪造/截断证书被 internal 拒绝 | 是 | 否（仅 internal） |
 
-CI 使用 `--budget 1000000 --timeout 120`。工作流文件已用 PyYAML 本地解析；GitHub Actions 本身在本节点未实际执行，状态为未验证。
+预算与墙钟由矩阵逐用例提供（正向 PHP 用例为 `budget=1000000`、`timeout=120`），不再由工作流统一传参。工作流 YAML 已用 PyYAML 本地解析；GitHub Actions 本身在本节点未实际执行，状态为未验证。同一矩阵的本地结果是 internal 9/9 PASS、drat-trim 4/4 PASS。
 
 ## 6. 不产生证书的边界
 
-- **bounded_preprocess**：`--bounded-preprocess` 启用有界 SSR/BVE，只保持可满足性，不保持逻辑蕴含；CLI 与 `--drup` 同时使用会以 `2` 退出，API 的 `solve_without_proof(bounded_preprocess=true)` 不输出证书。
+- **矩阵字段与负向判定**：`checkers`、`max_learnts`、`bounded_preprocess`、`extra_args`、`expected_exit`、`forged`、`require_deletions` 的语义见 3.3。负向用例只有在实际退出码与 `expected_exit` 匹配且没有完整证书时才 PASS；退出码不符或意外生成完整证书会让整次运行以 `1` 退出。
+- **bounded_preprocess**：`--bounded-preprocess` 启用有界 SSR/BVE，只保持可满足性，不保持逻辑蕴含；CLI 与 `--drup` 同时使用会以 `2` 退出，API 的 `solve_without_proof(bounded_preprocess=true)` 不输出证书。矩阵用例 `bounded_preprocess_rejected` 已验证退出 `2` 且无证书。
+- **负向覆盖（退出 1/2）**：当前矩阵覆盖 `--bounded-preprocess`（2）、`--budget 0`（1）和 `--timeout-ms 0`（1）；SAT 用例由 `expected=sat`/`expected_exit=10` 单独覆盖。矩阵用例只有在实际退出码匹配且 stdout 不以最终空子句结尾时才 PASS。
+- **forged 证书**：`forged` 用例由脚本运行时先取得 PHP(7,6) 的有效证书，再在 `--workdir` 内截断最终空子句（`truncate`）或将其替换为非空子句（`corrupt`），交给 internal 检查器；检查器必须拒绝。伪造文件只存在于临时/证据目录，不提交进仓库；若检查器接受则整次运行以 `1` 退出。
 - **假设求解**：`solve_with_assumptions` / `solve_with_minimal_core` 的结果相对于假设集合，不是原始 CNF 的 UNSAT 证据；`solve_with_drup` 不接受假设参数。
 - **增量求解**：`Solver::solve_with_proof` 返回教学轨迹 `Array[ProofStep]`，不是可交给 DRUP/DRAT 检查器的流式证书；增量学习库与增量子句也不在证书格式的覆盖范围内。
 - **SAT（退出 10）**：不生成证书。matrix 中 `expected` 为 `sat`/`any` 时脚本接受该结果；默认 `expected=unsat`，因此直接把 SAT 实例传给 `--instance` 会以 `1` 退出，且不会产生 `.drup` 文件。
@@ -208,10 +240,11 @@ CI 使用 `--budget 1000000 --timeout 120`。工作流文件已用 PyYAML 本地
 
 ## 7. 回滚
 
-本节点只新增三个文件，不改运行时、不改版本：
+本节点涉及四个文件，不改运行时、不改版本：
 
+- `scripts/cert_matrix.json`（新增）
 - `scripts/verify_certificates.py`
 - `.github/workflows/certificates.yml`
 - `docs/CERTIFICATES.md`
 
-回滚即删除这三个文件。CI 中如需停用，可单独移除 `certificates.yml`，不影响既有 `ci.yml`。
+回滚即删除 `scripts/cert_matrix.json`，并把另外三个文件还原到上一提交；CI 中如需停用，可单独移除 `certificates.yml`，不影响既有 `ci.yml`。
