@@ -391,3 +391,134 @@ PAR-2 聚合口径：单实例某 timeout 档的 `repetitions` 次运行全部�
 - 已与 PySAT 内置的 MiniSat22 / Glucose3 / CaDiCaL 做同机对照（见 7.6），但计时口径不同，不能直接换算为内核速度比；未与 Kissat 等原生二进制求解器对照。
 - debug 构建的绝对耗时不代表发布性能；版本间比较仅在相同构建模式下有效。
 - 跨平台浮点活动度可能有极小差异，统计与模型不承诺跨平台逐位一致。
+
+## 11. 性能门禁基线（PERF-04）
+
+### 11.1 基线口径
+
+| 项目 | 值 |
+| --- | --- |
+| 求解器源码 | `47ace37`（`feat(solver): add optional deterministic EMA activity`）；测量期间并行落地的 `cad907f` 只改 README/集成文档/quickstart 脚本，不改变构建输入 |
+| 操作系统 | Windows 11 Home China 10.0.26100 |
+| CPU / 内存 | Intel(R) Core(TM) i7-14650HX / 16 GB |
+| MoonBit | `moon 0.1.20261126 (ccd306a 2026-11-26)` |
+| 编译器 | `moonc v1.0.0-rc1+3c0520448 (2026-11-26)` |
+| Python | 3.13.15（`python -I -B`） |
+| 构建 / 目标 | `moon build --target native --release` / native |
+| 冲突预算 | 100000 |
+| 墙钟上限 | 5 秒（CLI `--timeout-ms 5000`） |
+| 重复次数 | 1 |
+| 基线文件 | [`docs/bench-baseline.json`](bench-baseline.json)，schema 1，共 102 条逐实例记录 |
+
+基线由当前 release CLI 直接测得，不是历史数字的复制：
+
+- 本地 50 实例（`examples/bench/industrial/manifest.json`）：SAT 22 / UNSAT 27 / UNKNOWN 1，总冲突 175,258。UNKNOWN 为 `php_9_8` 在默认预算处的截断。
+- 公开 52 实例（SAT Competition industrial/application 2005–2011）：缓存位于 `_build/sc/`，52 个文件全部通过 `scripts/sat_competition_manifest.json` 的 SHA-256 校验。结果 SAT 17 / UNSAT 1 / UNKNOWN 33 / timeout 1，总冲突 391,107。该总冲突与第 8 节历史记录的 486,686 不同，原因是求解器版本已变化；本节不改写历史表。
+
+### 11.2 门禁用法
+
+`scripts/bench_gate.py` 按实例比较基线与候选的结论和冲突数，支持 `--baseline`、`--candidate`、`--manifest`、`--instance`、`--budget`、`--timeout`、`--tolerance`、`--cli`、`--json`。候选可以来自 `--candidate` 报告（兼容 `bench_public.py` 的 `results[]` schema），也可以省略 `--candidate` 由门禁现场运行 manifest。
+
+```powershell
+moon build --target native --release
+
+# 验收命令：现场跑本地 50，预算/超时取自基线
+python -I -B scripts/bench_gate.py `
+  --baseline docs/bench-baseline.json `
+  --manifest examples/bench/industrial/manifest.json `
+  --tolerance 0.05
+
+# 对已有候选报告做比较；--instance 可重复；--cli 可显式指定二进制
+python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json `
+  --candidate _build/candidate.json --tolerance 0.05 --json _build/gate.json
+python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json `
+  --instance examples/bench/industrial/php/php_8_7.cnf `
+  --budget 100000 --timeout 5 --tolerance 0.05 `
+  --cli _build/native/release/build/cmd/main/main.exe
+```
+
+判定规则：
+
+- 结论变化（SAT/UNSAT 互换）为回归；已解算实例变成 UNKNOWN/timeout/error 为回归；基线与候选都未判定（UNKNOWN/timeout）时如实报告，不按冲突数惩罚。
+- 基线 UNKNOWN/timeout、候选 SAT/UNSAT 判为改善。
+- 双方都已解算时，`(候选冲突 - 基线冲突) / 基线冲突 > --tolerance` 为回归；基线冲突为 0 时，候选冲突非零即回归。
+- 任一回归、候选缺实例、基线缺实例或候选错误时退出 1；无回归退出 0；参数/输入错误退出 2。
+- `--json` 报告包含逐实例基线/候选状态、冲突、墙钟、冲突比例、汇总与退出码。
+
+2026-12-02 的验收运行结果：
+
+| 检查 | 命令/输入 | 结果 |
+| --- | --- | --- |
+| 本地 50 现场门禁 | 验收命令（`--tolerance 0.05`） | `GATE PASS instances=50 unchanged=50 ...`，退出 0 |
+| 公开 52 自洽门禁 | `--candidate public52-baseline-run.json --manifest public52-manifest.json` | `GATE PASS instances=52 unchanged=52 ...`，退出 0 |
+| 负向：基线已解冲突减半 | `php_7_6` 641 → 320，候选 641 | 退出 1，报告 100.3% 冲突回归 |
+| 负向：基线已解改 UNKNOWN | `tseitin_n48_s1` 基线改为 UNKNOWN，候选 UNSAT | 退出 0，报告 `IMPROVED`（按“基线未知、候选已解算为改善”） |
+| 负向：候选已解改 UNKNOWN | `php_7_6` 候选改为 UNKNOWN | 退出 1，报告 `baseline unsat became unknown` |
+| 选项冒烟 | `--instance` + `--budget` + `--timeout` + `--cli` + `--json` | 退出 0，`unchanged=1` |
+
+### 11.3 10 实例参数扫描
+
+固定子集（SAT/UNSAT 混合，均使用预算 100000、超时 5 秒、每次运行 1 次）：`random_3sat_n50_m210_s4`、`random_3sat_n100_m420_s2`、`random_3sat_n150_m630_s1`、`random_3sat_n150_m645_s1`（SAT）；`php_7_6`、`php_8_7`、`random_3sat_n100_m420_s1`、`random_3sat_n150_m645_s3`、`tseitin_n48_s1`、`tseitin_n48_s2`（UNSAT）。restart/LBD 改动需重新构建；`max_learnts` 与 EMA 通过 CLI 传入，无需重建。
+
+| 配置 | restart 间隔 | LBD 窗口 | max_learnts | EMA alpha | 10 实例总冲突 | 相对默认 | 结论变化 / 主要 >5% 回归 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 默认 | 100 | 50 | 20000 | 0（关闭） | 37,814 | — | — |
+| max_learnts | 100 | 50 | 10000 | 0 | 37,814 | 0.0% | 无变化 |
+| max_learnts | 100 | 50 | 20000 | 0 | 37,814 | 0.0% | 无变化（与默认逐实例冲突相同） |
+| EMA 0.1 | 100 | 50 | 20000 | 0.1 | 241,575 | +538.9% | `tseitin_n48_s1/s2` UNSAT→UNKNOWN；`random_3sat_n150_m645_s3` 2,924→42,036 |
+| EMA 0.5 | 100 | 50 | 20000 | 0.5 | 383,996 | +915.5% | `random_3sat_n150_m645_s3`、`tseitin_n48_s1/s2` UNSAT→UNKNOWN；`random_3sat_n150_m630_s1` 1,304→52,578 |
+| restart 50 | 50 | 50 | 20000 | 0 | 42,273 | +11.8% | `php_8_7` 8,497→20,347（+139.5%）；`php_7_6` +19.3%；`random_3sat_n150_m645_s3` +21.5% |
+| restart 200 | 200 | 50 | 20000 | 0 | 32,140 | −15.0% | `php_7_6` +6.2%；`random_3sat_n100_m420_s1` +10.7%；`tseitin_n48_s1` 11,536→14,678（+27.2%） |
+| LBD 25 | 100 | 25 | 20000 | 0 | 38,683 | +2.3% | `php_7_6` +14.0%；`php_8_7` +9.2% |
+| LBD 100 | 100 | 100 | 20000 | 0 | 147,219 | +289.3% | `php_8_7` UNSAT→UNKNOWN；`tseitin_n48_s2` 8,994→25,952（+188.5%） |
+| restart 200 + LBD 25 | 200 | 25 | 20000 | 0 | 35,600 | −5.9% | `php_7_6` +29.5%；`random_3sat_n100_m420_s1` +10.7%；`tseitin_n48_s1` +27.2% |
+| restart 200 + LBD 100 | 200 | 100 | 20000 | 0 | 146,492 | +287.4% | `php_8_7` UNSAT→UNKNOWN；`tseitin_n48_s2` +188.5% |
+
+`max_learnts=10000` 与 `20000` 在这 10 个实例上逐实例冲突完全相同，说明该子集没有触及能改变搜索的精简阈值；没有理由据此调整默认 `20000`。EMA 0.1 在 PHP 与部分随机 3-SAT 上明显减少冲突，但在 Tseitin 上把 UNSAT 推成 UNKNOWN，不能作为默认。restart 200 是子集上总冲突最低的配置（−15.0%），因此被选为唯一进入完整 50 实例门禁的候选；LBD 25/100、restart 50 与两种组合均在子集上出现更大的单实例回归或结论变化。
+
+### 11.4 完整本地 50 实例门禁与选择
+
+对 restart=200 / LBD=50 的候选运行完整本地 50 实例门禁（预算 100000、超时 5 秒、容差 5%）：
+
+```text
+REGRESS php_7_6: 641 -> 681 (6.2%)
+REGRESS random_3sat_n100_m420_s1: 531 -> 588 (10.7%)
+REGRESS random_3sat_n100_m420_s5: 122 -> 518 (324.6%)
+REGRESS random_3sat_n100_m430_s1: 504 -> 537 (6.5%)
+REGRESS random_3sat_n100_m430_s2: 375 -> 720 (92.0%)
+REGRESS random_3sat_n100_m430_s3: 406 -> 578 (42.4%)
+REGRESS random_3sat_n100_m430_s5: 222 -> 312 (40.5%)
+REGRESS random_3sat_n150_m630_s2: 2743 -> 3707 (35.1%)
+REGRESS random_3sat_n150_m630_s3: 3179 -> 3709 (16.7%)
+REGRESS random_3sat_n150_m645_s5: 2012 -> 2511 (24.8%)
+REGRESS tseitin_n48_s1: 11536 -> 14678 (27.2%)
+GATE FAIL instances=50 unchanged=39 improved=0 regressed=11 ...
+```
+
+没有结论回归，但 11/50 个实例的冲突回归超过 5%，不满足“无结论回归且冲突回归 ≤5%”。其余配置在 10 实例子集上已经出现更大的回归或结论变化，因此：
+
+**无稳健收益，不更改默认。**
+
+默认配置固定为 restart 间隔 100、LBD 窗口 50、`max_learnts=20000`、EMA alpha=0（EMA 仍由 CLI `--ema` 显式开启）。`src/solver.mbt` 未做修改，公开 API 与版本号不变。
+
+### 11.5 证据与复现
+
+- 基线：[`docs/bench-baseline.json`](bench-baseline.json)
+- 门禁脚本：[`scripts/bench_gate.py`](../scripts/bench_gate.py)
+- 本地 50 基线原始报告：`_build/graph-evidence/PERF-04/local-baseline-run.json`
+- 公开 52 基线原始报告：`_build/graph-evidence/PERF-04/public52-baseline-run.json`
+- 参数扫描原始记录：`_build/graph-evidence/PERF-04/scan-cli.jsonl`、`_build/graph-evidence/PERF-04/scan-restart-lbd.jsonl`
+- restart=200 完整集门禁：`_build/graph-evidence/PERF-04/gate-r200-local50.log`、`gate-r200-local50.json`
+- 验收/负向/公开自洽日志：`_build/graph-evidence/PERF-04/gate-acceptance-final.log`、`gate-negative-halved.log`、`gate-negative-unknown.log`、`gate-solved-to-unknown.log`、`gate-public52-selfcheck.log`、`gate-options-smoke.json`
+
+复现本地基线：
+
+```powershell
+moon build --target native --release
+python -I -B scripts/bench_public.py `
+  --manifest examples/bench/industrial/manifest.json `
+  --budget 100000 --timeout 5 --repetitions 1 --skip-minisat `
+  --json _build/graph-evidence/PERF-04/local-baseline-run.json
+```
+
+复现公开 52（缓存 `_build/sc` 可用时）：按 `scripts/sat_competition_manifest.json` 中 `year <= 2011` 的 52 条记录生成绝对路径 manifest，再以同一 `bench_public.py` 参数运行。本轮 52 个文件全部存在且 SHA-256 校验通过，没有用缺失缓存或伪造记录填充。
