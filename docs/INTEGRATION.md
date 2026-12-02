@@ -12,7 +12,11 @@
 
 不适合直接宣称工业级吞吐：公开实例上的同机对照与限制见 `docs/PUBLIC-BENCHMARKS.md`，求解器单线程，未实现并行与常驻 inprocessing。
 
-## 2. 最小集成
+## 2. 安装与最小集成
+
+```bash
+moon add soehi/quiescent@0.4.0
+```
 
 库入口在 `soehi/quiescent/src`。以 DIMACS 字符串为例：
 
@@ -41,6 +45,8 @@ fn check(config_cnf : String) -> Unit raise {
 ```
 
 `clauses` 必须只含原始子句；`learnt=true` 的输入会被拒绝。变量编号从 1 开始。
+
+干净消费项目的完整演练见 [scripts/quickstart_consumer.sh](../scripts/quickstart_consumer.sh)。
 
 ## 3. 结果与错误契约
 

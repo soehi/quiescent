@@ -16,6 +16,16 @@
 
 完整说明见 [README.mbt.md](README.mbt.md)，架构见 [ARCHITECTURE.md](ARCHITECTURE.md)，实测输出见 [docs/GALLERY.md](docs/GALLERY.md)，基准见 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) 与 [公开实例报告](docs/PUBLIC-BENCHMARKS.md)，增量对照见 [docs/INCREMENTAL-BENCHMARK.md](docs/INCREMENTAL-BENCHMARK.md)，演示步骤见 [docs/DEMO.md](docs/DEMO.md)，样例见 [examples/README.md](examples/README.md)。
 
+## 安装
+
+从 mooncakes 安装 0.4.0：
+
+```bash
+moon add soehi/quiescent@0.4.0
+```
+
+干净消费项目的 SAT/UNSAT 演练见 [scripts/quickstart_consumer.sh](scripts/quickstart_consumer.sh)。
+
 ```bash
 moon run cmd/main -- queens 4
 moon run cmd/main -- solve examples/formula.cnf
