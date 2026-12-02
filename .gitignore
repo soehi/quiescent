@@ -8,5 +8,7 @@ build/
 trace.json
 pkg.generated.mbti
 src/pkg.generated.mbti
+__pycache__/
+*.pyc
 
 *.log
