@@ -1,6 +1,6 @@
 # 集成指南
 
-本文面向把 quiescent 当作组件嵌入服务的开发者，说明 API 契约、失败语义、超时、证书验收与部署检查清单。算法与内部结构见 [ARCHITECTURE](../ARCHITECTURE.md)，可复现输出见 [DEMO](DEMO.md)。
+本文面向把 quiescent 当作组件嵌入服务的开发者，说明集成流程、失败语义、超时、证书验收与部署检查清单。逐符号签名、参数、错误语义与最小示例见 [API 参考](API.md)；算法与内部结构见 [ARCHITECTURE](../ARCHITECTURE.md)，可复现输出见 [DEMO](DEMO.md)。
 
 ## 1. 适用场景
 
@@ -44,13 +44,12 @@ fn check(config_cnf : String) -> Unit raise {
 
 ## 3. 结果与错误契约
 
-| 返回 | 含义 | 调用方动作 |
-| --- | --- | --- |
-| `Sat(model)` | 找到满足全部子句的完整模型 | 用 `satisfies` 复核后可信任 |
-| `Unsat` | 已证明不可满足 | 需要外部证据时改用 `solve_with_drup` |
-| `Unknown(reason)` | 预算或墙钟上限耗尽 | 可增大预算/时限重试，或按失败处理 |
+完整的结果枚举、`ParseError` / `Failure` / `Unknown` 语义、SAT 模型复核、UNSAT 证书与 CLI 退出码映射见 [API 参考](API.md) 第 2 节。集成侧需要保证：
 
-`ParseError` 表示输入格式或参数错误（畸形 DIMACS、非正变量、负的截止时间等），应作为调用方输入问题处理，而不是求解失败。其他 `Failure` 表示 I/O 或环境错误。
+- `Sat(model)` 在返回给上游前用 `satisfies` 复核；
+- 需要第三方证据的 `Unsat` 走 `solve_with_drup`，只有返回 `Unsat` 的输出才是完整证书；
+- `Unknown(reason)` 按预算或墙钟耗尽处理，可增大预算/时限重试，或按失败处理；
+- `ParseError` 视为调用方输入问题，其他 `Failure` 视为 I/O 或环境错误；CLI 统一映射为退出码 `2`。
 
 CLI 退出码：`0` 帮助/版本/编码成功，`10` SAT，`20` UNSAT，`1` Unknown，`2` 参数、输入或 I/O 错误。
 
