@@ -36,7 +36,8 @@ jobs:
           set -euo pipefail
           git clone --quiet https://github.com/marijnheule/drat-trim.git _build/drat-trim-src
           git -C _build/drat-trim-src checkout --detach "$DRAT_TRIM_COMMIT"
-          make -C _build/drat-trim-src drat-trim
+          # glibc with -std=c99 does not declare getc_unlocked; map it to getc.
+          gcc -std=c99 -O2 -Dgetc_unlocked=getc -o _build/drat-trim-src/drat-trim _build/drat-trim-src/drat-trim.c
           test -x _build/drat-trim-src/drat-trim
           _build/drat-trim-src/drat-trim 2>&1 | head -n 1 || true
 

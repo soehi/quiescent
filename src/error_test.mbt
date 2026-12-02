@@ -73,7 +73,8 @@ test "exhausted budget yields Unknown instead of an exception" {
   )
   let (result, stats, _) = @src.solve(clauses, budget=0)
   assert_true(
-    result is @src.Unknown(reason) && reason.contains("冲突预算 0 已耗尽"),
+    result is @src.Unknown(reason) &&
+    reason.contains("冲突预算 0 已耗尽"),
   )
   assert_true(stats.conflicts >= 1)
 }

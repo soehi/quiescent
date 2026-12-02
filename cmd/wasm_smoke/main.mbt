@@ -10,9 +10,7 @@ fn main {
   }
   match result {
     @src.Sat(model) => {
-      let clauses = try {
-        @src.parse_dimacs("p cnf 1 1\n1 0\n")
-      } catch {
+      let clauses = @src.parse_dimacs("p cnf 1 1\n1 0\n") catch {
         _ => abort("wasm smoke: reparse failed")
       }
       if !@src.satisfies(clauses, model) {
