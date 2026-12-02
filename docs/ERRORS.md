@@ -1,0 +1,190 @@
+# 错误与失败分类契约
+
+本文固定 quiescent `0.4.0` 的错误分类：库层 `ParseError`、`Failure`、`Unknown(reason)` 与 CLI 退出码 `0/1/2/10/20` 的对应关系，各类触发点下调用方应执行的动作，以及 SAT 模型复核和 UNSAT 证书验收为什么不属于“求解错误”。逐符号签名见 [API 参考](API.md)，集成侧流程见 [集成指南](INTEGRATION.md)。
+
+本文只描述现有行为，不新增公开 API。
+
+## 1. 总览
+
+| 类别 | 形态 | 典型来源 | 是求解结论吗 | 调用方处理 |
+| --- | --- | --- | --- | --- |
+| `ParseError(String)` | 公开 `suberror`，可捕获 | 调用方输入/参数非法：畸形 DIMACS、非正变量、`learnt=true`、负预算、负时限、非法数独参数、非法假设 | 否 | 修正输入；不要盲目重试；CLI 退出 `2` |
+| `Failure(String)` | MoonBit 运行时错误 | CLI 选项解析、文件 I/O、stdout 写入失败；库层回调抛出的错误原样传播 | 否 | 检查环境、路径、权限、调用参数；CLI 退出 `2` |
+| `Unknown(reason)` | `SolveResult` 变体，不是异常 | 冲突预算耗尽、墙钟截止时间耗尽 | 否（未得出结论） | 提高预算/时限重试，或按失败处理；CLI 退出 `1` |
+| `Sat(model)` | `SolveResult` 变体 | 搜索或根层化简得到完整模型 | 是 | 先用 `satisfies` 复核；CLI 退出 `10` |
+| `Unsat` | `SolveResult` 变体 | 搜索完成或根层矛盾 | 是 | 需要第三方证据时生成 DRUP；CLI 退出 `20` |
+
+判定标准：只有 `Sat` 与 `Unsat` 是结论；`Unknown` 是“没有答案”；`ParseError` 与 `Failure` 是“没有执行完或没有执行”。
+
+## 2. 库层三类错误/非结论
+
+### 2.1 `ParseError`
+
+`ParseError(String)` 定义在 `src/types.mbt`，是调用方输入问题。典型触发点：
+
+- `parse_dimacs`：缺 `p cnf` 头、`cnf` 关键字错误、非法文字、整数溢出、缺少子句结束符 `0`、非法 UTF-8/BOM 等；
+- `solve` / `solve_with_assumptions` / `solve_without_proof` / `solve_with_drup` / `Solver::solve`：`budget < 0`、子句 `learnt=true`、变量编号非正、假设变量非正；
+- `make_deadline`：`milliseconds < 0`；
+- `preprocess`、`Solver::add_clause` / `add_literals`、`encode_sudoku`：输入契约不满足。
+
+DIMACS 解析错误的消息带位置：
+
+```text
+line 3, column 1 (byte offset 12): expected a token
+```
+
+库层内部还会抛出 `ParseError("MODEL_MISSING")`、`ParseError("MODEL_UNSAT")` 以及冲突分析失败类消息；这些不是输入错误，见第 5 节。
+
+### 2.2 `Failure`
+
+`Failure` 是 MoonBit 运行时错误，不是公开的 `suberror`。在 CLI 中它来自：
+
+- 选项/命令解析：`invalid --budget value ...`、`unknown solve option ...`、`unknown command ...`；
+- 文件 I/O：`cannot open input '...'`、`cannot read input`；
+- 输出失败：`cannot write to stdout`、`cannot flush ...`。
+
+CLI 的通用 `catch` 分支把错误格式化为 `quiescent: error: Failure: <消息>` 并以退出码 `2` 结束。库层如果收到回调（如 `solve_with_drup` 的 `emit`）抛出的错误，会原样向上传播，不会改写成 `ParseError`。
+
+### 2.3 `Unknown(reason)`
+
+`Unknown` 不是异常，是 `SolveResult` 的第三个变体。当前实现产生两类原因：
+
+| 原因字符串 | 触发条件 |
+| --- | --- |
+| `冲突预算 <budget> 已耗尽` | 冲突数超过 `budget` |
+| `墙钟截止时间 <milliseconds> ms 已用完` | `Deadline` 到期 |
+
+- `budget = 0` 跳过预处理，并禁止冲突搜索；根层即可判定的公式仍可直接返回 `Sat` / `Unsat`，否则首次非根层冲突后返回 `Unknown`。
+- 墙钟截止时间使用单调时钟，结果依赖机器速度；同一预算与输入下 `Unknown` 字符串是稳定的，但跨机器不保证。
+- `Unknown` 不是错误：不要映射为 `ParseError`，也不要当作 `Unsat`。
+
+## 3. CLI 退出码映射
+
+库层类别到 CLI 退出码的直接映射：
+
+| 库层类别 | CLI 退出码 |
+| --- | --- |
+| 帮助/版本/`encode` 成功 | `0` |
+| `Unknown(reason)` | `1` |
+| `ParseError` / `Failure` | `2` |
+| `Sat(model)` | `10` |
+| `Unsat` | `20` |
+
+按退出码展开：
+
+| 退出码 | 触发条件 | 状态输出去向 | stderr 形态 |
+| --- | --- | --- | --- |
+| `0` | 帮助、版本、`encode` 成功 | 帮助/版本/DIMACS 文本到 stdout | 通常为空 |
+| `1` | 求解结果为 `Unknown`（预算或 `--timeout-ms` 耗尽） | 非 `--drup` 时 `UNKNOWN: <reason>` 到 stdout；`--drup` 时到 stderr | 空或 `UNKNOWN: ...` |
+| `2` | `ParseError`、`Failure`、用法错误、I/O 错误 | stdout 通常为空 | `quiescent: error: <ParseError 消息>` 或 `quiescent: error: Failure: <消息>` |
+| `10` | 求解结果为 `Sat` | `SAT`、`v ...`、统计（受 `--quiet` / `--json` 影响） | 通常为空 |
+| `20` | 求解结果为 `Unsat` | `UNSAT`、统计；`--drup` 时 stdout 是证书流 | 通常为空 |
+
+补充约束：
+
+- `solve` 的 `--proof`、`--json`、`--drup` 不改变 `10/20/1` 的退出码；`--quiet` 只抑制状态行，不改变退出码。
+- `sudoku` 与 `queens` 命令同样用 `10/20/1` 表示结果；`encode` 成功为 `0`。
+- 只有退出码 `20` 且外部检查器通过时，`--drup` 输出才是完整 UNSAT 证书。
+- 帮助/版本/编码失败（例如缺少参数）仍走 `ParseError` / `Failure`，退出 `2`。
+
+## 4. 触发点与调用方动作
+
+| 场景 | 库层表现 | CLI 表现（实测） | 调用方动作 |
+| --- | --- | --- | --- |
+| 负预算 | 求解入口抛 `ParseError("budget 必须为非负数")` | `solve --budget -1` 在选项解析阶段以 `Failure: invalid --budget value '-1': expected a non-negative integer` 退出 `2` | 调用前校验 `budget >= 0`；CLI 用户修正参数 |
+| 预算耗尽 | 返回 `Unknown("冲突预算 N 已耗尽")` | 退出 `1`，非 `--drup` 时 stdout 打印 `UNKNOWN: ...` | 提高预算重试；或把“未知”传给上游，不要当作 UNSAT |
+| 负 deadline | `make_deadline(-1)` 抛 `ParseError("墙钟截止时间必须为非负数")` | `solve --timeout-ms -1` 在选项解析阶段以 `Failure: invalid --timeout-ms value '-1': expected a non-negative integer` 退出 `2` | 调用前校验毫秒数非负；CLI 用户修正参数 |
+| deadline 到期 | 返回 `Unknown("墙钟截止时间 N ms 已用完")` | 退出 `1`；`--drup` 时 `UNKNOWN: ...` 到 stderr | 增大时限重试；对延迟敏感场景同时保留冲突预算 |
+| DIMACS 畸形 | `parse_dimacs` 抛 `ParseError`，消息含行、列、字节偏移 | stderr 为 `quiescent: error: line L, column C (byte offset B): ...`，退出 `2` | 修正 CNF 输入；不要用同一输入重试；检查头、文字与每行结尾 `0` |
+| 文件 I/O | 库层由调用方自行读文件，阅读错误由调用方负责 | `cannot open input ...` / `cannot read input`，`Failure` 前缀，退出 `2` | 检查路径、权限、编码；CLI 用户修正文件名 |
+| 选项/命令错误 | 不进入库层 | `Failure: unknown solve option ...`、`Failure: unknown command ...`，退出 `2` | 修正调用命令；不要在服务端把这类错误重试为求解失败 |
+| `learnt=true` 子句 | `solve` / `preprocess` / `Solver::add_clause` 抛 `ParseError` | DIMACS 没有 `learnt` 位，`parse_dimacs` 始终产出 `learnt=false`；CLI 无法表达该输入，见 4.1 | 库调用方改用 `make_clause`；不要把 `learnt` 子句传入公共求解入口 |
+| 空公式 `p cnf 0 0` | `parse_dimacs` 返回空数组；`solve` 返回 `Sat([])` | 退出 `10`，stdout 为 `SAT` / `v 0` / 统计；stderr 为空 | 记录为 SAT 出口，不要记为错误或 `2` |
+
+### 4.1 `learnt=true` 的 CLI 表达方式（真实行为）
+
+DIMACS CNF 格式没有“学习子句”标记。`src/dimacs.mbt` 的 `read_clause` 固定构造 `{ literals, learnt: false }`，所以 CLI 的 `solve` 输入永远不可能产生 `learnt=true`。黑盒脚本因此把该用例记录为：
+
+- 输入 `p cnf 1 1\n1 0\n`；
+- 实际退出码 `10`，stderr 为空，stdout 为 `SAT` / `v 1 0`；
+- 这不是“CLI 接受了学习子句”，而是“CLI 无法表达学习子句”。
+
+库层拒绝 `learnt=true` 的行为由 `src/error_test.mbt` 覆盖；不要为了构造 CLI 用例去修改 CLI 或 DIMACS 解析器。
+
+### 4.2 实测 stderr 样例
+
+```text
+$ main.exe solve --budget -1 < empty.cnf
+quiescent: error: Failure: invalid --budget value '-1': expected a non-negative integer
+# exit 2
+
+$ main.exe solve missing.cnf
+quiescent: error: Failure: cannot open input 'missing.cnf'
+# exit 2
+
+$ printf 'p cnf 1 1\n1\n' | main.exe solve
+quiescent: error: line 3, column 1 (byte offset 12): expected a token
+# exit 2
+
+$ main.exe frobnicate
+quiescent: error: Failure: unknown command 'frobnicate' (try --help)
+# exit 2
+
+$ printf 'p cnf 0 0\n' | main.exe solve
+SAT
+v 0
+# exit 10，不是错误
+```
+
+## 5. 不属于求解错误的两种失败
+
+### 5.1 SAT 模型复核失败
+
+求解器在返回 `Sat(model)` 前内部调用模型复核（`validate_model`）。复核失败会抛出 `ParseError("MODEL_MISSING")` 或 `ParseError("MODEL_UNSAT")`，但这表示求解器内部一致性缺陷，不是调用方输入错误，也不是 `Unsat` 或 `Unknown`：
+
+- 不要把它归类为“输入非法”，不要据此修正 CNF；
+- 应视为求解器缺陷，记录输入与工具链版本并上报；
+- 调用方侧 `satisfies(clauses, model)` 返回 `false` 同样表示模型不可信，应作为内部错误处理；它不是求解结论，也不对应 CLI 的 `2` 退出码（CLI 不执行外部模型复核）。
+
+### 5.2 UNSAT 证书失败
+
+`solve_with_drup` / `solve --drup` 只在结果为 `Unsat` 时生成完整证书。外部检查器（`drat-trim`、`scripts/check_drup.py`）拒绝证书时：
+
+- `SolveResult` 仍然是 `Unsat`，CLI 退出码仍然是 `20`；
+- 失败发生在证书验收阶段，不是求解错误，不应改写为 `ParseError` / `Failure` / 退出码 `2`；
+- 应保留原始 CNF 与 DRUP 文件，把检查器输出作为证据流水线失败处理；
+- `Sat` / `Unknown` 产生的中间 DRUP 行不是证书；`Unknown` 仍然是退出码 `1`。
+
+## 6. 可执行验证
+
+黑盒脚本位于 `scripts/check_cli_errors.py`，默认运行 release CLI：
+
+```bash
+moon build --target native --release
+python -I -B scripts/check_cli_errors.py
+python -I -B scripts/check_cli_errors.py --json --timeout 30
+python -I -B scripts/check_cli_errors.py \
+  --cli _build/native/release/build/cmd/main/main.exe
+```
+
+脚本覆盖的用例与判定：
+
+| 用例 | 输入 | 期望退出码 | stderr 类别 |
+| --- | --- | --- | --- |
+| `negative-budget` | `solve --budget -1` | `2` | `usage`（`Failure:`） |
+| `negative-timeout` | `solve --timeout-ms -1` | `2` | `usage`（`Failure:`） |
+| `illegal-option` | `solve --no-such-option` | `2` | `usage`（`Failure:`） |
+| `missing-file` | `solve <不存在的路径>` | `2` | `io`（`Failure: cannot open input`） |
+| `malformed-stdin` | stdin 为缺 `0` 的 DIMACS | `2` | `parse`（带行/列/偏移，无 `Failure:` 前缀） |
+| `learnt-true-input` | stdin 为普通子句（见 4.1） | `10` | `none` |
+| `unknown-command` | `frobnicate` | `2` | `unknown-command`（`Failure:`） |
+| `empty-formula` | stdin 为 `p cnf 0 0` | `10` | `none` |
+
+脚本退出码：`0` 全部通过，`1` 至少一个用例不符合预期，`2` CLI 缺失或调用参数非法。`--json` 输出每个用例的实际退出码、实际 stderr 首行、类别、期望值与失败原因。
+
+库层测试位于 `src/error_test.mbt`，覆盖负预算、`learnt=true`、空公式 SAT、畸形 DIMACS、负 `make_deadline` 与预算耗尽 `Unknown`；与黑盒脚本一起运行：
+
+```bash
+moon test --target native
+python -I -B scripts/check_cli_errors.py
+```
