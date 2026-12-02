@@ -146,7 +146,23 @@ def resolve_corpus(values: list[str]) -> list[Path]:
                 f"corpus path must stay inside the repository: {resolved}"
             ) from exc
         if resolved.is_dir():
-            files.extend(sorted(p.resolve() for p in resolved.rglob("*.cnf")))
+            # Re-resolve every expanded entry: a .cnf symlink inside the
+            # repository may still point outside of it.
+            for child in sorted(resolved.rglob("*.cnf")):
+                try:
+                    child_resolved = child.resolve(strict=True)
+                except (OSError, RuntimeError) as exc:
+                    raise UsageError(
+                        f"cannot resolve corpus entry {child}: {exc}"
+                    ) from exc
+                try:
+                    child_resolved.relative_to(ROOT)
+                except ValueError as exc:
+                    raise UsageError(
+                        "expanded corpus file escapes the repository: "
+                        f"{child_resolved}"
+                    ) from exc
+                files.append(child_resolved)
         elif resolved.is_file() and resolved.suffix.lower() == ".cnf":
             files.append(resolved)
         else:
