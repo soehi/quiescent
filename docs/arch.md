@@ -13,13 +13,13 @@ quiescent 是 MoonBit 实现的单线程顺序 CDCL SAT 求解器。工业化目
 | 层 | 文件 | 职责 | 不变量 |
 | --- | --- | --- | --- |
 | 公共类型 | `src/types.mbt` | `Literal`、`Clause`、`Statistics`、`SolveResult`、`ProofStep`、公开入口 | 变量编号从 1 开始；输入子句不得带 `learnt=true` |
-| CDCL 内核 | `src/solver.mbt` | 归一化、watched literals、传播、first-UIP、递归子句最小化、VSIDS 堆、Luby + LBD 窗口重启、学习库精简、假设求解、`SearchState` | 同工具链、同输入、同预算下结论与统计可复现 |
+| CDCL 内核 | `src/solver.mbt` | 归一化、watched literals、传播、first-UIP、递归子句最小化、VSIDS / 可选 EMA 堆、Luby + LBD 窗口重启、学习库精简、假设求解、`SearchState` | 同工具链、同输入、同预算下结论与统计可复现 |
 | 预处理 | `src/preprocess.mbt` | 根层单元传播、纯文字消除（默认关闭）、有界 SSR/BVE 与模型重建 | 默认路径 proof-safe；BVE 不接入证书、假设与增量 |
 | 墙钟上限 | `src/deadline.mbt` | `Deadline` 与超时诊断 | 秒表只影响 `Unknown`，不参与确定性统计 |
 | DIMACS | `src/dimacs.mbt` | 带行列/偏移诊断的解析与序列化 | 畸形输入抛 `ParseError`，不返回部分公式 |
 | CNF 构建器 | `src/cnf.mbt` | 顺序分配变量、收集子句 | 变量单调递增，子句只追加 |
 | 组合编码 | `src/puzzles.mbt` | 9×9 数独、N 皇后 | 编码结果可被 `satisfies` 独立复核 |
-| 增量求解 | `src/incremental.mbt` | `Solver` 追加子句、多次求解、假设、重置 | 跨调用保留根层 trail、watch、学习子句、VSIDS 与相位 |
+| 增量求解 | `src/incremental.mbt` | `Solver` 追加子句、多次求解、假设、重置 | 跨调用保留根层 trail、watch、学习子句、VSIDS/EMA 与相位 |
 | DRUP | `src/drup.mbt` | 流式 UNSAT 证书 | 只有 `Unsat` 且退出码 `20` 时证书完整 |
 | CLI | `cmd/main/main.mbt` | `solve`、`sudoku`、`queens`、`encode` | 退出码 `0/1/2/10/20`，错误写 stderr |
 
@@ -31,7 +31,7 @@ quiescent 是 MoonBit 实现的单线程顺序 CDCL SAT 求解器。工业化目
 
 - `solve`、`solve_without_proof`、`solve_with_deadline`、`solve_with_drup`
 - `solve_with_assumptions`、`solve_with_minimal_core`、`minimize_assumptions`
-- `Solver::new` / `solve` / `solve_with_proof` / `add_clause` / `add_literals` / `reset` / `clear_learnts` / `is_known_unsat` / `learnt_clause_count` / `clause_count` / `solve_calls` / `cumulative_statistics`
+- `Solver::new` / `solve` / `solve_with_proof` / `add_clause` / `add_literals` / `reset` / `clear_learnts` / `set_ema_alpha` / `is_known_unsat` / `learnt_clause_count` / `clause_count` / `solve_calls` / `cumulative_statistics`
 - `parse_dimacs`、`format_dimacs`、`literal`、`make_clause`、`make_learnt_clause`、`satisfies`
 - `CnfBuilder`、`sudoku` / `encode_sudoku`、`n_queens` / `encode_n_queens`、`preprocess`、`make_deadline`
 
@@ -44,6 +44,7 @@ quiescent 是 MoonBit 实现的单线程顺序 CDCL SAT 求解器。工业化目
 - 关键平行数组：`lbds`、`assign`、`levels`、`reasons`、`trail`、`boundaries`、`saved`、`activity`。
 - watched literals 的键是“被监视文字取反后的 code”；watch 列表顺序由子句加入顺序和传播移动顺序决定，不使用哈希迭代顺序。
 - VSIDS 使用固定总序：活动度高者优先，相等时变量编号小者优先；活动度超过 `1e100` 时整体缩放。
+- 可选 EMA 活动度默认关闭（`ema_alpha = 0.0`）；`0 < alpha <= 1` 时每个冲突登记的变量按 `(1 - alpha) * activity + alpha` 更新，活动度恒在 `[0, 1]`，复用同一固定总序。入口边界：`solve` / `solve_without_proof` / `solve_with_drup` 带 `ema_alpha~`，CLI 为 `--ema` / `--ema-alpha` 与 `Solver::set_ema_alpha`；`solve_with_deadline`、假设求解与最小核心不带 EMA。
 - 冲突分析为 first-UIP；学习子句先做递归最小化，再按第二高决策层确定回溯层。
 - 重启由 Luby 序列与最近 50 条学习子句的 LBD 窗口共同决定，全部为整数统计，不读墙钟。
 - 学习库精简保留原始/单元/二值/`LBD <= 4`/locked/protect 子句，其余 `LBD > 4` 且长度 > 2 的学习子句删除。

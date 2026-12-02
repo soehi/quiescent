@@ -16,6 +16,8 @@ struct Options {
   mut drup : Bool
   mut json : Bool
   mut quiet : Bool
+  mut ema : Bool
+  mut ema_alpha : Double?
 }
 
 ///|
@@ -71,7 +73,7 @@ fn print_help() -> Unit raise {
     "Usage: quiescent <command> [options]\n" +
     "\n" +
     "Commands:\n" +
-    "  solve [--budget N] [--max-learnts N] [--timeout-ms N] [--bounded-preprocess] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
+    "  solve [--budget N] [--max-learnts N] [--timeout-ms N] [--bounded-preprocess] [--ema [--ema-alpha FLOAT]] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
     "      Solve a DIMACS CNF file (default: stdin).\n" +
     "  sudoku [FILE|-]\n" +
     "      Solve a 9x9 sudoku (0 or blank means empty).\n" +
@@ -91,6 +93,9 @@ fn print_help() -> Unit raise {
     "  --proof     Print learned clauses as DIMACS comments\n" +
     "  --drup      Stream only DRUP to stdout; complete with exit code 20\n" +
     "  --json      Print one JSON object with result, model and statistics\n" +
+    "  --ema       Enable deterministic EMA variable activity (default alpha: 0.1)\n" +
+    "  --ema-alpha FLOAT  Set EMA coefficient; requires 0 < FLOAT <= 1 and\n" +
+    "              implies --ema. Invalid values exit with code 2.\n" +
     "  --quiet     Suppress SAT/UNSAT/UNKNOWN status lines\n" +
     "  -h, --help  Show this help\n" +
     "  -V, --version  Show version\n" +
@@ -226,6 +231,24 @@ fn parse_nonnegative(text : String, option : String) -> Int32 raise {
       raise Failure("\{option} value '\{text}' exceeds Int range")
     }
     value = value * 10 + digit
+  }
+  value
+}
+
+///|
+/// 解析严格位于 `(0, 1]` 的 EMA 系数。NaN、无穷、0、负数与越界值均返回
+/// 用法错误（退出码 2）。
+fn parse_ema_alpha(text : String, option : String) -> Double raise {
+  let value = @string.parse_double(text) catch {
+    _ =>
+      raise Failure(
+        "invalid \{option} value '\{text}': expected a number in (0, 1]",
+      )
+  }
+  if value.is_nan() || value <= 0.0 || value > 1.0 {
+    raise Failure(
+      "invalid \{option} value '\{text}': expected a number in (0, 1]",
+    )
   }
   value
 }
@@ -436,6 +459,8 @@ fn command_solve(arguments : Array[String]) -> Command raise {
     drup: false,
     json: false,
     quiet: false,
+    ema: false,
+    ema_alpha: None,
   }
   let mut positional_only = false
   let mut index = 0
@@ -479,6 +504,17 @@ fn command_solve(arguments : Array[String]) -> Command raise {
         "--proof" => options.proof = true
         "--drup" => options.drup = true
         "--json" => options.json = true
+        "--ema" => options.ema = true
+        "--ema-alpha" => {
+          index += 1
+          if index >= arguments.length() {
+            raise Failure("--ema-alpha requires a value")
+          }
+          options.ema_alpha = Some(
+            parse_ema_alpha(arguments[index], "--ema-alpha"),
+          )
+          options.ema = true
+        }
         "--quiet" => options.quiet = true
         "-h" | "--help" => return Help
         _ => {
@@ -505,6 +541,15 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       "--bounded-preprocess cannot be combined with --proof or --drup",
     )
   }
+  // `--ema` 默认 alpha 0.1；`--ema-alpha` 已在解析时校验并隐含 `--ema`。
+  let ema_alpha = if options.ema {
+    match options.ema_alpha {
+      Some(alpha) => alpha
+      None => 0.1
+    }
+  } else {
+    0.0
+  }
   // 截止时间在读取输入前建立，因此包含文件读取与 DIMACS 解析时间。
   let deadline = match options.timeout_ms {
     Some(ms) => Some(@src.make_deadline(milliseconds=ms))
@@ -518,6 +563,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       budget=options.budget,
       deadline~,
       max_learnts=options.max_learnts,
+      ema_alpha~,
     )
     if flush_output() != 0 {
       raise Failure("cannot flush DRUP to stdout")
@@ -540,6 +586,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       budget=options.budget,
       deadline~,
       max_learnts=options.max_learnts,
+      ema_alpha~,
     )
   } else {
     let (result, stats) = @src.solve_without_proof(
@@ -548,6 +595,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       deadline~,
       max_learnts=options.max_learnts,
       bounded_preprocess=options.bounded_preprocess,
+      ema_alpha~,
     )
     (result, stats, [])
   }

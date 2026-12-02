@@ -10,6 +10,8 @@ pub struct Solver {
   priv mut known_unsat : Bool
   priv max_learnts : Int32
   priv mut calls : Int32
+  /// 确定性 EMA 活动度系数；0.0 表示使用经典 VSIDS。
+  priv mut ema_alpha : Double
 }
 
 ///|
@@ -25,7 +27,21 @@ pub fn Solver::new(max_learnts~ : Int32 = 20_000) -> Solver {
     known_unsat: false,
     max_learnts,
     calls: 0,
+    ema_alpha: 0.0,
   }
+}
+
+///|
+/// 设置确定性 EMA 活动度系数。`alpha=0.0` 恢复经典 VSIDS（默认）；
+/// `0 < alpha <= 1` 时变量活动度在每次冲突登记时按
+/// `(1 - alpha) * activity + alpha` 更新。非法值（负数、大于 1 或 NaN）
+/// 抛出 `ParseError`，不改变当前设置。
+pub fn Solver::set_ema_alpha(self : Solver, alpha : Double) -> Unit raise {
+  if alpha.is_nan() || alpha < 0.0 || alpha > 1.0 {
+    raise ParseError("ema_alpha 必须在 [0, 1] 内：\{alpha}")
+  }
+  self.ema_alpha = alpha
+  self.state.ema_alpha = alpha
 }
 
 ///|
@@ -258,7 +274,7 @@ pub fn Solver::is_known_unsat(self : Solver) -> Bool {
 ///|
 /// 丢弃学习库和关联搜索状态。保留原始子句、累计统计及已知 UNSAT 标记。
 pub fn Solver::clear_learnts(self : Solver) -> Unit {
-  self.state = SearchState::new([], 0)
+  self.state = SearchState::new([], 0, ema_alpha=self.ema_alpha)
   self.installed = 0
   self.max_var = 0
 }

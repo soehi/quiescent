@@ -357,9 +357,37 @@ PAR-2 聚合口径：单实例某 timeout 档的 `repetitions` 次运行全部�
 
 增量求解的独立对照见 [INCREMENTAL-BENCHMARK.md](INCREMENTAL-BENCHMARK.md)。
 
-## 9. 限制
+## 9. EMA 活动度固定小集 A/B
 
-- 第 7 节的 50 个本地实例最大 300 变量；第 8 节的 50 个公开实例最大 19,368 条子句。两者都不是 SAT Competition 工业赛道全集，峰值内存主要来自运行时基线，不能外推到更大实例。
+本节只比较默认 VSIDS（`ema_alpha=0.0`）与可选确定性 EMA（`--ema`，默认 alpha `0.1`；另列 `--ema-alpha 0.5`）。所有实例使用同一冲突预算 `--budget 100000`、同一墙钟上限 `--timeout-ms 60000`，没有为 EMA 放宽预算、删除实例或更换输入。构建为 `moon build --target native --release`，同一台机器（第 1 节）与 MoonBit 工具链 `0.1.20261126`。每个组合 1 次预热 + 5 次测量，表中墙钟为后 5 次进程墙钟中位数，含约 10–20 ms 进程启动；冲突数在 5 次运行中完全一致。
+
+`bf0432-007.cnf` 的建议路径为 `examples/bench/industrial/bf/bf0432-007.cnf`，该文件未随本地工业集提交；本节使用公开实例缓存 `_build/public/bf/bf0432-007.cnf`（由 `scripts/fetch_public.py` 获取，未提交、未修改）。
+
+| 实例 | 模式 | 结论 | 退出码 | conflicts | 墙钟中位 (ms) |
+| --- | --- | --- | ---: | ---: | ---: |
+| `examples/bench/php_7_6.cnf` | 默认 | UNSAT | 20 | 641 | 25.3 |
+| `examples/bench/php_7_6.cnf` | `--ema` (0.1) | UNSAT | 20 | 621 | 21.3 |
+| `examples/bench/php_7_6.cnf` | `--ema --ema-alpha 0.5` | UNSAT | 20 | 450 | 20.9 |
+| `examples/bench/industrial/php/php_8_7.cnf` | 默认 | UNSAT | 20 | 8497 | 212.1 |
+| `examples/bench/industrial/php/php_8_7.cnf` | `--ema` (0.1) | UNSAT | 20 | 1557 | 44.3 |
+| `examples/bench/industrial/php/php_8_7.cnf` | `--ema --ema-alpha 0.5` | UNSAT | 20 | 774 | 35.4 |
+| `examples/bench/industrial/coloring/coloring_sat_n60_k3_s1.cnf` | 默认 | SAT | 10 | 0 | 13.5 |
+| `examples/bench/industrial/coloring/coloring_sat_n60_k3_s1.cnf` | `--ema` (0.1) | SAT | 10 | 0 | 13.7 |
+| `examples/bench/industrial/coloring/coloring_sat_n60_k3_s1.cnf` | `--ema --ema-alpha 0.5` | SAT | 10 | 0 | 13.4 |
+| `_build/public/bf/bf0432-007.cnf` | 默认 | UNSAT | 20 | 455 | 39.6 |
+| `_build/public/bf/bf0432-007.cnf` | `--ema` (0.1) | UNSAT | 20 | 488 | 43.5 |
+| `_build/public/bf/bf0432-007.cnf` | `--ema --ema-alpha 0.5` | UNSAT | 20 | 486 | 42.1 |
+
+结论（保守）：
+
+- 三个 UNSAT 实例结论一致，SAT 实例模型在两种模式下均通过内部 `validate_model`。
+- EMA 在 PHP 两个实例上减少冲突与墙钟（PHP(8,7) 从 8497 降到 1557/774），但 `bf0432-007` 上冲突从 455 升到 488/486、墙钟略增，着色的 0 冲突实例只剩进程启动噪声。
+- 因此本小集不支持“EMA 普遍提升性能”的结论；它只证明 EMA 可用、默认关闭时行为不变，并在部分 PHP 实例上观察到收益。收益不能外推到其他实例族或工业全集。
+- 原始记录见 `_build/graph-evidence/PERF-03/ab_results.json` 与 `_build/graph-evidence/PERF-03/ab_run.log`。
+
+## 10. 限制
+
+- 第 7 节的 50 个本地实例最大 300 变量；第 8 节的 50 个公开实例最大 19,368 条子句；第 9 节的 EMA A/B 只有 4 个实例，其中 1 个在根层即 SAT，不能代表工业全集。两者都不是 SAT Competition 工业赛道全集，峰值内存主要来自运行时基线，不能外推到更大实例。
 - 已与 PySAT 内置的 MiniSat22 / Glucose3 / CaDiCaL 做同机对照（见 7.6），但计时口径不同，不能直接换算为内核速度比；未与 Kissat 等原生二进制求解器对照。
 - debug 构建的绝对耗时不代表发布性能；版本间比较仅在相同构建模式下有效。
 - 跨平台浮点活动度可能有极小差异，统计与模型不承诺跨平台逐位一致。

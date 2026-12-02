@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+- 新增可选确定性 EMA 活动度：`solve` / `solve_without_proof` / `solve_with_drup` 增加 `ema_alpha? : Double = 0.0`，新增 `Solver::set_ema_alpha`；`0 < alpha <= 1` 时冲突登记变量按 `(1 - alpha) * activity + alpha` 更新，默认 `0.0` 完全走原 VSIDS 路径，统计逐字段不变。非法 alpha（负数、大于 1、NaN）抛出 `ParseError`。
+- CLI 新增 `--ema`（默认 alpha `0.1`）与 `--ema-alpha FLOAT`（`0 < FLOAT <= 1`，隐含 `--ema`），可与 `--json` / `--proof` / `--drup` 组合；非法值退出码 `2`。`--drup` 路径同样接收 EMA 系数，输出证书仍由 `scripts/check_drup.py` 验证。
+- 新增 `src/ema_test.mbt`：默认与 EMA 结论一致、SAT 模型复核、同输入统计可复现、非法 alpha 与 `Solver::set_ema_alpha` 路径；测试数 134 → 141。
+- `docs/BENCHMARKS.md` 增加固定小集 A/B（同一预算、同一超时），记录默认与 EMA 的结论、冲突与墙钟；未观察到稳定收益时明确标注。
+
 ## [0.4.0] - 2026-12-01
 
 - 新增学习库条数目标：所有一次性入口与 `Solver` 增加 `max_learnts~`（默认 20000，负值不限），CLI 增加 `--max-learnts N`；超出时优先删除高 LBD 的可删子句。根层赋值的原因子句、原始子句、单元、二值与刚学到的子句会被锁定，因此它是目标而非硬上限。`peak_learnt_clauses` 改为报告真实瞬时存活峰值（PHP(8,7) 限 100 时实测 2479），不再把精简后的保留数当作峰值。

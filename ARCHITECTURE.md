@@ -95,7 +95,7 @@ watch 数组的顺序由子句加入顺序与传播时的移动顺序决定，�
 
 根层文字不参与学习子句，因此学习子句是原公式的逻辑推论。学习子句进入 `ProofStep::Add`；`Final` 标记搜索终止。该轨迹用于教学观察，不是 DRUP/DRAT 证明。
 
-## 6. VSIDS 二叉最大堆
+## 6. VSIDS / 可选 EMA 活动度二叉最大堆
 
 `VarHeap` 保存 `heap`（变量编号）、`position`（变量在堆中的下标）、`present`（是否在堆中）。
 
@@ -113,7 +113,8 @@ better(a, b) = activity[a] > activity[b]
 - `cancel_until` 把被撤销赋值的变量重新插入堆（`present` 为假时）。
 - 冲突分析中每次 bump 活动度后，若变量仍在堆中则上浮恢复堆序。
 - 变量被弹出后 `present=false`；重新插入时按当前活动度恢复位置。
-- 活动度超过 `1e100` 时整体乘以 `1e-100`，相对顺序不变，堆仍有效。
+- 默认 `ema_alpha = 0.0`：经典 VSIDS，每次 bump 累加 `variable_inc`，`variable_inc` 每次冲突除以 `0.95`；超过 `1e100` 时活动度整体乘以 `1e-100`，相对顺序不变，堆仍有效。
+- `0 < ema_alpha <= 1`：同一冲突分析顺序中，每个被登记的变量执行一次确定性 EMA 更新 `activity = (1 - alpha) * activity + alpha`，活动度恒在 `[0, 1]`；不增长 `variable_inc`，不做缩放。不读取墙钟、随机源或哈希迭代顺序，因此同输入重复运行统计一致。两种模式共用同一总序比较器（活动度高优先，相等时变量编号小优先）。
 
 ## 7. 重启、phase saving 与学习库
 
@@ -144,7 +145,7 @@ better(a, b) = activity[a] > activity[b]
 
 ## 9. 确定性来源
 
-1. **变量选择**：VSIDS 堆使用固定总序，无随机或时间种子。
+1. **变量选择**：VSIDS 堆使用固定总序，无随机或时间种子；可选 EMA 模式只按冲突分析顺序做固定浮点更新，同样无墙钟、随机源与哈希迭代顺序依赖。
 2. **容器顺序**：子句数组、trail、watch 数组、追溯顺序全部按插入/传播顺序确定；精简时可以任意顺序遍历哈希表中的 watch 列表，每个列表独立更新，保持内部顺序。
 3. **重启与精简**：Luby 序列、LBD 窗口与冲突计数确定（无墙钟、无浮点）；精简条件、扫描顺序与保留规则确定。
 4. **浮点**：活动度使用 `Double`，累计与缩放顺序固定；同一工具链与目标上可复现。跨平台浮点实现差异可能导致活动度出现极小偏差，因此不承诺跨平台逐位一致。
@@ -166,7 +167,7 @@ better(a, b) = activity[a] > activity[b]
 - 单线程、顺序搜索，不利用多核/GPU。
 - `budget` 是冲突预算；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，不是硬实时保证。
 - 增量求解（`src/incremental.mbt`）跨调用保留根层传播结果、watch 表、学习子句、VSIDS 活动度与相位，每次调用撤销假设和非根层决策；并行搜索与 inprocessing 未实现；公开实例集评测见 `docs/BENCHMARKS.md` 第 8 节、`docs/PUBLIC-BENCHMARKS.md` 与 `docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md`。
-- 已实现递归子句最小化、LBD 窗口重启、proof-safe 根层预处理、有界 SSR / 变量消去、学习库条数目标；EMA 活动度与常驻 inprocessing 未实现；纯文字消除默认关闭。
+- 已实现递归子句最小化、LBD 窗口重启、proof-safe 根层预处理、有界 SSR / 变量消去、学习库条数目标与可选 EMA 活动度；EMA 默认关闭，公开入口边界为 `solve` / `solve_without_proof` / `solve_with_drup` 带 `ema_alpha~`，CLI 为 `--ema` / `--ema-alpha` 与 `Solver::set_ema_alpha`；`solve_with_deadline`、假设求解与最小核心不带 EMA。常驻 inprocessing 未实现；纯文字消除默认关闭。
 - `max_learnts` 是精简目标而非硬上限：正在作为根层赋值原因的子句会被锁定，实际存活可能短暂超出目标，`peak_learnt_clauses` 报告真实瞬时峰值。
 - `ProofStep` 保留教学轨迹语义。无假设求解可通过 `solve_with_drup` 流式生成 UNSAT 证书，由独立的 RUP 检查器对照原始 CNF 验证。
 - 不声明工业级性能、可扩展性或与商业求解器的对比结论。

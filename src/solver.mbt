@@ -298,6 +298,24 @@ fn var_heap_bump(
 }
 
 ///|
+/// 确定性 EMA 活动度 bump：每次冲突中变量被登记一次，活动度按
+/// `activity = (1 - alpha) * activity + alpha` 更新，目标值为 1。只使用冲突
+/// 分析顺序与固定浮点运算，不读取墙钟、随机源或哈希迭代顺序。活动度恒在
+/// `[0, 1]`，无需 VSIDS 的增量缩放。
+fn var_heap_bump_ema(
+  activity : Array[Double],
+  self : VarHeap,
+  variable : Int32,
+  alpha : Double,
+) -> Unit {
+  let v = variable - 1
+  activity[v] = (1.0 - alpha) * activity[v] + alpha
+  if self.present[v] {
+    var_heap_sift_up(activity, self, self.position[v])
+  }
+}
+
+///|
 /// 第一 UIP 分析。所有登记的 seen 变量，包括异常路径，均在返回前清 false。
 fn analyze(
   conflict : Int32,
@@ -309,6 +327,7 @@ fn analyze(
   activity : Array[Double],
   order : VarHeap,
   increment : Double,
+  ema_alpha : Double,
   level : Int32,
 ) -> (Array[Literal], Int32) raise {
   let learnt : Array[Literal] = [{ variable: 0, negated: false, }]
@@ -330,7 +349,11 @@ fn analyze(
       }
       seen[v] = true
       to_clear.push(v)
-      var_heap_bump(activity, order, q.variable, increment)
+      if ema_alpha == 0.0 {
+        var_heap_bump(activity, order, q.variable, increment)
+      } else {
+        var_heap_bump_ema(activity, order, q.variable, ema_alpha)
+      }
       if levels[v] == level {
         path_count += 1
       } else {
@@ -774,6 +797,7 @@ fn solve_internal(
   budget : Int32,
   deadline~ : Deadline? = None,
   max_learnts~ : Int32 = 20_000,
+  ema_alpha~ : Double = 0.0,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
   let trace : Array[ProofStep] = []
   let (result, stats, core) = solve_core(
@@ -783,6 +807,7 @@ fn solve_internal(
     Trace(trace),
     deadline~,
     max_learnts~,
+    ema_alpha~,
   )
   (result, stats, trace, core)
 }
@@ -795,9 +820,13 @@ fn solve_core(
   proof : ProofOutput,
   deadline~ : Deadline? = None,
   max_learnts~ : Int32 = 20_000,
+  ema_alpha~ : Double = 0.0,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   if budget < 0 {
     raise ParseError("budget 必须为非负数")
+  }
+  if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
+    raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
   }
   let (normalized, clauses_max_var) = normalize_clauses(input)
   // proof-safe 预处理：根层单元传播固定赋值、删除被满足子句。纯文字消除
@@ -859,7 +888,7 @@ fn solve_core(
     }
   }
 
-  let state = SearchState::new(clauses, max_var)
+  let state = SearchState::new(clauses, max_var, ema_alpha~)
   let { assign, levels, reasons, watches, trail, qhead, .. } = state
   // 预处理赋值是原公式的逻辑推论，可直接加入根层 trail。
   for lit in pre.assignments {
@@ -909,7 +938,11 @@ fn solve_bounded(
   budget : Int32,
   deadline~ : Deadline?,
   max_learnts~ : Int32,
+  ema_alpha~ : Double = 0.0,
 ) -> (SolveResult, Statistics) raise {
+  if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
+    raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
+  }
   let (normalized, max_var) = normalize_clauses(input)
   // 显式空子句无需启动预处理，已构成 UNSAT 结论。
   for clause in normalized {
@@ -940,6 +973,7 @@ fn solve_bounded(
     NoProof,
     deadline~,
     max_learnts~,
+    ema_alpha~,
   )
   let stats = combine_statistics(stats, search_stats)
   match result {
@@ -973,10 +1007,15 @@ priv struct SearchState {
   mut active_limit : Int32
   mut root_length : Int32
   mut variable_inc : Double
+  mut ema_alpha : Double
 }
 
 ///|
-fn SearchState::new(clauses : Array[Clause], max_var : Int32) -> SearchState {
+fn SearchState::new(
+  clauses : Array[Clause],
+  max_var : Int32,
+  ema_alpha~ : Double = 0.0,
+) -> SearchState {
   let state : SearchState = {
     clauses,
     lbds: Array::make(clauses.length(), 0),
@@ -996,6 +1035,7 @@ fn SearchState::new(clauses : Array[Clause], max_var : Int32) -> SearchState {
     active_limit: max_var,
     root_length: 0,
     variable_inc: 1.0,
+    ema_alpha,
   }
   state.grow(max_var)
   state
@@ -1125,6 +1165,7 @@ fn SearchState::search(
   max_learnts~ : Int32,
   model_max~ : Int32,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
+  let ema_alpha = self.ema_alpha
   let {
     clauses,
     assign,
@@ -1210,6 +1251,7 @@ fn SearchState::search(
           activity,
           order,
           self.variable_inc,
+          ema_alpha,
           decision_level,
         )
         // LBD 必须在回溯清空 levels 之前计算。
@@ -1229,14 +1271,18 @@ fn SearchState::search(
         if lbd_window_count < 50 {
           lbd_window_count += 1
         }
-        self.variable_inc /= 0.95
-        if self.variable_inc > 1.0e100 {
-          let mut i = 0
-          while i < max_var {
-            activity[i] *= 1.0e-100
-            i += 1
+        // EMA 模式下活动度本身有界，保留经典 VSIDS 的增量增长与缩放路径
+        // 只在 alpha=0 时执行，确保默认统计逐字段不变。
+        if ema_alpha == 0.0 {
+          self.variable_inc /= 0.95
+          if self.variable_inc > 1.0e100 {
+            let mut i = 0
+            while i < max_var {
+              activity[i] *= 1.0e-100
+              i += 1
+            }
+            self.variable_inc *= 1.0e-100
           }
-          self.variable_inc *= 1.0e-100
         }
         // 目标层的赋值必须保留，撤销从下一层的起点开始。
         cancel_until(

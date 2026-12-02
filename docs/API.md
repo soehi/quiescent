@@ -1,6 +1,6 @@
 # quiescent 公共 API 参考
 
-本文逐符号说明 `soehi/quiescent/src` 的公开 API。覆盖对象是 `docs/api-baseline.txt` 中的 54 个公开符号：20 个顶层函数、1 个 `suberror`、9 个 `struct`、2 个 `enum`，以及 `CnfBuilder` 的 10 个公开方法和 `Solver` 的 12 个公开方法。每个符号都有独立小节，代码块中的签名逐字取自基线；参数名、默认值与语义取自源码与测试。
+本文逐符号说明 `soehi/quiescent/src` 的公开 API。覆盖对象是 `docs/api-baseline.txt` 中的 55 个公开符号：20 个顶层函数、1 个 `suberror`、9 个 `struct`、2 个 `enum`，以及 `CnfBuilder` 的 10 个公开方法和 `Solver` 的 13 个公开方法。每个符号都有独立小节，代码块中的签名逐字取自基线；参数名、默认值与语义取自源码与测试。
 
 版本：`0.4.0`。本文只描述既有行为，不新增 API、不改变运行时。
 
@@ -13,6 +13,7 @@
 - `Unsat` 是求解结论；如需第三方可复核的证据，使用 `solve_with_drup` 或 CLI `solve --drup` 生成 DRUP 证书。`solve` 返回的 `Array[ProofStep]` 只是教学轨迹，不是可交付检查器的证书。
 - `Unknown(reason)` 表示搜索因冲突预算或墙钟截止时间停止，未得出结论。`reason` 是稳定可读字符串；确定性承诺只覆盖同一预算与同一输入下的字符串。
 - `ParseError` 表示调用方输入问题（畸形 DIMACS、非正变量、`learnt=true`、负预算、负时限、非法数独参数等）；其他 `Failure` 表示 I/O、回调或环境错误。CLI 把两者都映射为退出码 `2`。
+- `ema_alpha` 是可选确定性 EMA 活动度系数：默认 `0.0` 表示经典 VSIDS；`0 < alpha <= 1` 时按 `(1 - alpha) * activity + alpha` 更新，不读取墙钟、随机源或哈希迭代顺序。非法值（负数、大于 1、NaN）抛出 `ParseError`。假设求解与最小核心入口不接受该参数。
 
 ## 2. 结果、错误与退出码语义
 
@@ -374,14 +375,14 @@ let ok = @src.satisfies(
 **签名**：
 
 ```moonbit
-pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32) -> (SolveResult, Statistics, Array[ProofStep]) raise
+pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double) -> (SolveResult, Statistics, Array[ProofStep]) raise
 ```
 
-**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`。
+**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度。
 
 **返回值**：`(result, stats, proof)`。`proof` 在 UNSAT 时以 `Final` 结束，并包含求解过程中学到的子句（`Add`）；它不是可交付 DRUP 检查器的证书。
 
-**错误/Unknown 语义**：`learnt=true`、变量非正、预算为负抛出 `ParseError`。冲突预算耗尽返回 `Unknown("冲突预算 N 已耗尽")`；墙钟耗尽返回 `Unknown("墙钟截止时间 N ms 已用完")`。返回 `Sat` 前内部复核模型。实现细节见源码 `src/solver.mbt`。
+**错误/Unknown 语义**：`learnt=true`、变量非正、预算为负、`ema_alpha` 非法（负数、大于 1、NaN）抛出 `ParseError`。冲突预算耗尽返回 `Unknown("冲突预算 N 已耗尽")`；墙钟耗尽返回 `Unknown("墙钟截止时间 N ms 已用完")`。返回 `Sat` 前内部复核模型。实现细节见源码 `src/solver.mbt`。
 
 **最小示例**：
 
@@ -433,7 +434,7 @@ if result is @src.Unsat {
 pub fn solve_with_deadline(Array[Clause], deadline_ms~ : Int32, budget? : Int32, max_learnts? : Int32) -> (SolveResult, Statistics) raise
 ```
 
-**参数**：原始子句；`deadline_ms` 从进入本函数时开始计时，不包含调用方读取和解析输入的时间；`budget` 默认 `100_000`；`max_learnts` 默认 `20_000`。
+**参数**：原始子句；`deadline_ms` 从进入本函数时开始计时，不包含调用方读取和解析输入的时间；`budget` 默认 `100_000`；`max_learnts` 默认 `20_000`。本入口不接受 EMA 系数，需要 EMA 时用 `solve` 并自行传 `deadline`。
 
 **返回值**：`(result, stats)`，不返回证明轨迹，也不接受假设。
 
@@ -452,14 +453,14 @@ let (result, stats) = @src.solve_with_deadline(clauses, deadline_ms=100)
 **签名**：
 
 ```moonbit
-pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32) -> (SolveResult, Statistics) raise
+pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double) -> (SolveResult, Statistics) raise
 ```
 
-**参数**：原始子句；`emit` 接收每条 DRUP 行（新增子句、`d ` 删除行、最终 `0\n`）；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`。
+**参数**：原始子句；`emit` 接收每条 DRUP 行（新增子句、`d ` 删除行、最终 `0\n`）；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度，CLI 的 `--ema --drup` 会把它传给本入口。
 
 **返回值**：`(result, stats)`。仅 `Unsat` 的输出是完整证书；`Sat` / `Unknown` 可能留下不完整中间行，不得作为 UNSAT 证据。证书应使用原始输入子句检查。
 
-**错误/Unknown 语义**：`emit` 抛出的错误会中止求解并原样传给调用方；其余输入错误同上。超时/预算耗尽返回 `Unknown`，且不会输出最终空子句。
+**错误/Unknown 语义**：`emit` 抛出的错误会中止求解并原样传给调用方；`ema_alpha` 非法（负数、大于 1、NaN）或其余输入错误抛出 `ParseError`。超时/预算耗尽返回 `Unknown`，且不会输出最终空子句。
 
 **最小示例**：
 
@@ -505,10 +506,10 @@ let (result, stats, _, core) = @src.solve_with_minimal_core(
 **签名**：
 
 ```moonbit
-pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool) -> (SolveResult, Statistics) raise
+pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool, ema_alpha? : Double) -> (SolveResult, Statistics) raise
 ```
 
-**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`bounded_preprocess` 默认 `false`。为 `true` 且 `budget > 0` 时追加有界 SSR/BVE，并在 SAT 时重建模型。
+**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`bounded_preprocess` 默认 `false`。为 `true` 且 `budget > 0` 时追加有界 SSR/BVE，并在 SAT 时重建模型；`ema_alpha` 默认 `0.0`，启用规则同 `solve`，并贯穿有界预处理后的搜索。
 
 **返回值**：`(result, stats)`。默认路径仍执行 proof-safe 根层单元传播；`bounded_preprocess=true` 只适用于无假设、无证书的一次性求解。
 
@@ -1027,7 +1028,7 @@ match result {
 
 ### `Solver`
 
-**用途**：增量求解器，跨调用保留根层传播、watch 表、学习子句、VSIDS 活动度与相位。
+**用途**：增量求解器，跨调用保留根层传播、watch 表、学习子句、VSIDS 或可选确定性 EMA 活动度与相位。
 
 **签名**：
 
@@ -1129,7 +1130,7 @@ pub fn Solver::clear_learnts(Self) -> Unit
 
 **参数**：无。
 
-**返回值**：`Unit`。保留原始子句、累计统计和已知 UNSAT 标记；下次求解会重新安装全部原始子句。
+**返回值**：`Unit`。保留原始子句、累计统计、已知 UNSAT 标记与 `ema_alpha` 配置；下次求解会重新安装全部原始子句。
 
 **错误/Unknown 语义**：不抛异常。
 
@@ -1241,7 +1242,7 @@ pub fn Solver::reset(Self) -> Unit
 
 **参数**：无。
 
-**返回值**：`Unit`；恢复为新建状态，`solve_calls` 也归零。
+**返回值**：`Unit`；恢复为新建状态，`solve_calls` 也归零；`max_learnts` 与 `ema_alpha` 配置保留。
 
 **错误/Unknown 语义**：不抛异常。
 
@@ -1249,6 +1250,29 @@ pub fn Solver::reset(Self) -> Unit
 
 ```moonbit
 solver.reset()
+```
+
+### `Solver::set_ema_alpha`
+
+**用途**：设置增量求解器的确定性 EMA 活动度系数。
+
+**签名**：
+
+```moonbit
+pub fn Solver::set_ema_alpha(Self, Double) -> Unit raise
+```
+
+**参数**：`alpha`。`0.0` 恢复经典 VSIDS（默认）；`0 < alpha <= 1` 时每次冲突登记变量后按 `(1 - alpha) * activity + alpha` 更新活动度。显式传入 `0.0` 与从未调用等价。
+
+**返回值**：`Unit`；设置同时作用于底层搜索状态，并在 `clear_learnts` / `reset` 后保留。
+
+**错误/Unknown 语义**：负数、大于 `1` 或 NaN 抛出 `ParseError`，当前设置不变。假设求解与最小核心不读取该设置。
+
+**最小示例**：
+
+```moonbit
+let solver = @src.new_solver()
+solver.set_ema_alpha(0.25) // 或 0.0 关闭
 ```
 
 ### `Solver::solve`

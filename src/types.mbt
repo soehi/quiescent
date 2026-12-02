@@ -65,6 +65,7 @@ pub fn solve(
   budget~ : Int32 = 100_000,
   deadline~ : Deadline? = None,
   max_learnts~ : Int32 = 20_000,
+  ema_alpha~ : Double = 0.0,
 ) -> (SolveResult, Statistics, Array[ProofStep]) raise {
   let (result, stats, proof, _) = solve_internal(
     clauses,
@@ -72,6 +73,7 @@ pub fn solve(
     budget,
     deadline~,
     max_learnts~,
+    ema_alpha~,
   )
   (result, stats, proof)
 }
@@ -97,9 +99,10 @@ pub fn solve_without_proof(
   deadline~ : Deadline? = None,
   max_learnts~ : Int32 = 20_000,
   bounded_preprocess~ : Bool = false,
+  ema_alpha~ : Double = 0.0,
 ) -> (SolveResult, Statistics) raise {
   if bounded_preprocess && budget > 0 {
-    return solve_bounded(clauses, budget, deadline~, max_learnts~)
+    return solve_bounded(clauses, budget, deadline~, max_learnts~, ema_alpha~)
   }
   let (result, stats, _) = solve_core(
     clauses,
@@ -108,6 +111,7 @@ pub fn solve_without_proof(
     NoProof,
     deadline~,
     max_learnts~,
+    ema_alpha~,
   )
   (result, stats)
 }

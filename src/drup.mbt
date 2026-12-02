@@ -65,7 +65,11 @@ pub fn solve_with_drup(
   budget~ : Int32 = 100_000,
   deadline~ : Deadline? = None,
   max_learnts~ : Int32 = 20_000,
+  ema_alpha~ : Double = 0.0,
 ) -> (SolveResult, Statistics) raise {
+  if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
+    raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
+  }
   let (result, stats, _) = solve_core(
     clauses,
     [],
@@ -73,6 +77,7 @@ pub fn solve_with_drup(
     Drup(emit),
     deadline~,
     max_learnts~,
+    ema_alpha~,
   )
   (result, stats)
 }
