@@ -332,6 +332,27 @@ SAT Competition 2005–2011 工业/应用赛道的 52 个实例由 `scripts/fetc
 
 两边都判定的 18 个实例结论一致；quiescent 在已判定实例的 54 次运行中统计一致。完整单实例表与复现说明见 [PUBLIC-BENCHMARKS-INDUSTRIAL.md](PUBLIC-BENCHMARKS-INDUSTRIAL.md)。本次复现时 benchmark-database.de 不可达，使用按同一清单校验过 SHA-256 的缓存。
 
+### 8.1 基准 runner 的调用方式
+
+`scripts/bench_public.py` 支持可重复 `--instance` 与 `--timeout`，以及 `--track`、`--year`、`--limit`、`--self-test`；`--cli` 省略时按 `scripts/bench_solver.py` 的规则自动定位 native release CLI。JSON 报告新增 `schema_version`、`machine`、`toolchain`、`config`、每个 timeout 档的 `results[]` 与按档/按赛道的 `summary`；Markdown 按 track 分组，UNKNOWN 与超时行保留不剔除。manifest 缺少 `track` 时回退到 `kind`（再回退 `family`），缺少 `year` 时记为 `unknown`。
+
+本节只说明方法，第 7、8 节的历史结果未重跑、未改写。
+
+```powershell
+# 仓库内自检：formula.cnf(UNSAT) 与 formula_sat.cnf(SAT)
+python -I -B scripts/bench_public.py --self-test --budget 1000 --timeout 5
+
+# 小样本显式实例
+python -I -B scripts/bench_public.py --instance examples/formula.cnf `
+  --instance examples/formula_sat.cnf --budget 1000 --timeout 5 `
+  --json _build/bench-smoke.json --markdown _build/bench-smoke.md
+
+# 分赛道过滤与多 timeout 档
+python -I -B scripts/bench_public.py --manifest examples/bench/industrial/manifest.json `
+  --track coloring --year unknown --limit 2 --budget 100000 `
+  --timeout 5 --timeout 60 --json _build/industrial-limit2.json
+```
+
 增量求解的独立对照见 [INCREMENTAL-BENCHMARK.md](INCREMENTAL-BENCHMARK.md)。
 
 ## 9. 限制
