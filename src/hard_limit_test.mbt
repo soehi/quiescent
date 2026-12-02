@@ -187,6 +187,40 @@ test "negative hard cap raises ParseError on one-shot entry points" {
 }
 
 ///|
+/// 有界预处理的提前返回（显式空子句）不得绕过负硬上限校验。
+test "bounded preprocess does not bypass the negative hard cap check" {
+  let clauses : Array[@src.Clause] = [@src.make_clause([])]
+  let empty_clause_message = try {
+    let _ = @src.solve_without_proof(
+      clauses,
+      budget=100_000,
+      bounded_preprocess=true,
+      hard_max_learnts=-1,
+    )
+    "<no error>"
+  } catch {
+    @src.ParseError(message) => message
+    error => "<unexpected error: \{error}>"
+  }
+  assert_true(empty_clause_message.contains("hard_max_learnts"))
+}
+
+///|
+/// 正常有界预处理加上 cap=0（关闭）仍按原语义返回 UNSAT。
+test "bounded preprocess with hard cap 0 stays UNSAT" {
+  let clauses = hard_limit_php(3, 2)
+  let (result, _) = @src.solve_without_proof(
+    clauses,
+    budget=200_000,
+    bounded_preprocess=true,
+    hard_max_learnts=0,
+  ) catch {
+    error => fail("bounded preprocess 不应失败：\{error}")
+  }
+  assert_true(result is @src.Unsat)
+}
+
+///|
 /// `Solver::set_hard_max_learnts` 拒绝负数且不改变既有设置。
 test "Solver::set_hard_max_learnts rejects a negative cap" {
   let solver = @src.Solver::new()

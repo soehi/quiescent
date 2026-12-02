@@ -950,6 +950,13 @@ fn solve_bounded(
   ema_alpha~ : Double = 0.0,
   hard_max_learnts~ : Int32 = 0,
 ) -> (SolveResult, Statistics) raise {
+  // 参数校验必须先于空子句、预处理超时与预处理 UNSAT 等提前返回；
+  // 否则有界预处理会绕过负硬上限检查并错误地返回 Unsat/Unknown。
+  if hard_max_learnts < 0 {
+    raise ParseError(
+      "hard_max_learnts 必须为非负数：\{hard_max_learnts}",
+    )
+  }
   if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
     raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
   }
