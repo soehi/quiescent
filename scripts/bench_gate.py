@@ -23,6 +23,11 @@ Usage:
     python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json \
         --candidate _build/bench-candidate.json --tolerance 0.05 \
         --json _build/bench-gate.json
+
+    # Gate only the first 10 selected instances (stable manifest order).
+    python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json \
+        --manifest examples/bench/industrial/manifest.json --tolerance 0.05 \
+        --limit 10
 """
 from __future__ import annotations
 
@@ -458,12 +463,19 @@ def main() -> int:
     parser.add_argument("--budget", type=int)
     parser.add_argument("--timeout", type=float)
     parser.add_argument("--tolerance", type=float, default=0.05)
+    parser.add_argument(
+        "--limit",
+        type=int,
+        help="gate only the first N selected instances, in stable order",
+    )
     parser.add_argument("--cli", type=Path)
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
 
     if not math.isfinite(args.tolerance) or args.tolerance < 0:
         parser.error("--tolerance must be a finite non-negative number")
+    if args.limit is not None and args.limit <= 0:
+        parser.error("--limit must be a positive integer")
 
     baseline, baseline_budget, baseline_timeout = load_baseline(args.baseline, parser)
     budget = args.budget if args.budget is not None else baseline_budget
@@ -479,6 +491,10 @@ def main() -> int:
             parser.error(f"manifest not found: {args.manifest}")
         entries.extend(manifest_entries(args.manifest, parser))
     entries.extend(explicit_entries(args.instance, parser))
+    if args.limit is not None:
+        # Truncate after selection and before any live execution so the run
+        # order and the gated set stay stable.
+        entries = entries[: args.limit]
 
     cli = resolve_cli(args.cli)
     candidate: dict[str, dict] = {}
@@ -491,6 +507,8 @@ def main() -> int:
         if not entries:
             # No explicit scope: gate exactly the instances the candidate ran.
             scope = list(candidate)
+            if args.limit is not None:
+                scope = scope[: args.limit]
         else:
             scope = [entry["name"] for entry in entries]
     else:
@@ -559,6 +577,7 @@ def main() -> int:
                 "budget": budget,
                 "timeout_s": timeout,
                 "tolerance": args.tolerance,
+                "limit": args.limit,
                 "manifest": str(args.manifest) if args.manifest else None,
                 "instances": list(args.instance),
                 "cli": str(cli),
