@@ -417,7 +417,7 @@ PAR-2 聚合口径：单实例某 timeout 档的 `repetitions` 次运行全部�
 
 ### 11.2 门禁用法
 
-`scripts/bench_gate.py` 按实例比较基线与候选的结论和冲突数，支持 `--baseline`、`--candidate`、`--manifest`、`--instance`、`--budget`、`--timeout`、`--tolerance`、`--cli`、`--json`。候选可以来自 `--candidate` 报告（兼容 `bench_public.py` 的 `results[]` schema），也可以省略 `--candidate` 由门禁现场运行 manifest。
+`scripts/bench_gate.py` 按实例比较基线与候选的结论和冲突数，支持 `--baseline`、`--candidate`、`--manifest`、`--instance`、`--budget`、`--timeout`、`--tolerance`、`--cli`、`--json`。`--tolerance` 必须为有限非负数；NaN/Inf 被拒绝并以退出码 2 终止，避免用非有限值关闭冲突回归判定。候选可以来自 `--candidate` 报告（兼容 `bench_public.py` 的 `results[]` schema），也可以省略 `--candidate` 由门禁现场运行 manifest。
 
 ```powershell
 moon build --target native --release

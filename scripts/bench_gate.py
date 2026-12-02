@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import subprocess
@@ -461,8 +462,8 @@ def main() -> int:
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
 
-    if args.tolerance < 0:
-        parser.error("--tolerance must be >= 0")
+    if not math.isfinite(args.tolerance) or args.tolerance < 0:
+        parser.error("--tolerance must be a finite non-negative number")
 
     baseline, baseline_budget, baseline_timeout = load_baseline(args.baseline, parser)
     budget = args.budget if args.budget is not None else baseline_budget
