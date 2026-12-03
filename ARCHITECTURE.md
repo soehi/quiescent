@@ -9,6 +9,7 @@
 | 公共类型 | `src/types.mbt` | `Literal`、`Clause`、`Statistics`、`SolveResult`、`ProofStep`、公开 API |
 | CDCL 内核 | `src/solver.mbt` | 归一化、watched literals、传播、first-UIP、递归子句最小化、VSIDS 堆、Luby + LBD 窗口重启、学习库精简与条数目标、假设求解、可复用 `SearchState` |
 | 预处理 | `src/preprocess.mbt` | 线性根层单元传播、纯文字消除（默认关闭）、有界 SSR / BVE 与模型重建、化简统计 |
+| 搜索期化简 | `src/inprocessing.mbt` | 学习子句去重、重言式与根层满足判定的纯函数；主 pass 在 `src/solver.mbt`，默认关闭 |
 | 墙钟上限 | `src/deadline.mbt` | 基于标准库单调时钟的 `Deadline` 与超时诊断 |
 | DIMACS | `src/dimacs.mbt` | 带行列/偏移诊断的 CNF 解析与序列化 |
 | CNF 构建器 | `src/cnf.mbt` | 顺序分配变量、收集子句 |
@@ -19,12 +20,12 @@
 
 公开入口：
 
-- `solve(clauses, budget~, deadline~, hard_max_learnts~)` → `(SolveResult, Statistics, Array[ProofStep])`
-- `solve_with_assumptions(clauses, assumptions, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
-- `solve_without_proof(clauses, budget~, deadline~, max_learnts~, bounded_preprocess~, hard_max_learnts~)` → `(SolveResult, Statistics)`
+- `solve(clauses, budget~, deadline~, hard_max_learnts~, inprocessing~)` → `(SolveResult, Statistics, Array[ProofStep])`
+- `solve_with_assumptions(clauses, assumptions, budget~, deadline~, inprocessing~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
+- `solve_without_proof(clauses, budget~, deadline~, max_learnts~, bounded_preprocess~, hard_max_learnts~, inprocessing~)` → `(SolveResult, Statistics)`
 - `solve_with_deadline(clauses, deadline_ms~, budget~)` → `(SolveResult, Statistics)`
-- `solve_with_drup(clauses, emit~, budget~, deadline~, hard_max_learnts~)` → `(SolveResult, Statistics)`
-- `Solver::new(max_learnts~)`、`Solver::set_hard_max_learnts(cap)` 与 `Solver::solve(assumptions~, budget~, deadline~)` → 增量求解；`add_clause` 累积公式，搜索状态跨调用复用，见 `docs/INTEGRATION.md` 5.1
+- `solve_with_drup(clauses, emit~, budget~, deadline~, hard_max_learnts~, inprocessing~)` → `(SolveResult, Statistics)`
+- `Solver::new(max_learnts~)`、`Solver::set_hard_max_learnts(cap)`、`Solver::set_inprocessing(enable)` 与 `Solver::solve(assumptions~, budget~, deadline~)` → 增量求解；`add_clause` 累积公式，搜索状态跨调用复用，见 `docs/INTEGRATION.md` 5.1 与 5.3
 - `make_deadline(milliseconds~)` → `Deadline`
 - `satisfies(clauses, model)` → `Bool`，独立复核 SAT 模型
 - `solve_with_minimal_core(clauses, assumptions, budget~, deadline~)` → `(SolveResult, Statistics, Array[ProofStep], Array[Literal])`
@@ -69,7 +70,7 @@ watch 数组的顺序由子句加入顺序与传播时的移动顺序决定，�
 
 每轮：
 
-1. `propagate`：处理 `qhead` 之后的 trail 文字，返回冲突子句下标或 `None`。
+1. `propagate`：处理 `qhead` 之后的 trail 文字，返回冲突子句下标或 `None`。若启用 inprocessing、当前决策层为 0 且冲突计数达到下一个 1000 的整数倍，则在处理冲突前执行一遍 proof-safe 学习子句化简（见第 7 节）。
 2. 有冲突：
    - 若 `decision_level == 0`：返回 `Unsat`（假设模式下核心为空集）。
    - 超过 `budget`：返回 `Unknown`。
@@ -130,6 +131,7 @@ better(a, b) = activity[a] > activity[b]
   - 保留刚刚学到的新子句（protect）；
   - 移除其余 `LBD > 4` 且长度 > 2 的学习子句。
 - 在根层按原顺序压缩学习子句，释放被删文字的引用，并用旧到新下标表同步更新 watch 和赋值原因。watch 列表内的顺序保持一致。
+- **可选搜索期 proof-safe 化简**（默认关闭）：决策层 0 每 1000 次冲突，以及增量调用回到根层后，遍历 `index >= first_learnt` 的学习子句区，跳过 protect 与原因链锁定子句；只做重复文字稳定去重、删除重言式、删除被根层真值文字满足且未被 `reasons` 引用的学习子句。删除后同步压缩 `clauses`/`lbds`、重映射 watch 与原因下标、递减存活计数；不新增非重言子句，也不改变非重言子句的文字集合（仅移除重复出现的文字），不做 RAT/DRAT-UP，不修改原句区与赋值/层级/原因链。DRUP 路径按 `reduce_learnts` 口径输出删除行；默认关闭时不进入该分支。
 - `Statistics.learnt_clauses` 是累计学习数（含已删除），`deleted_clauses` 是累计删除数，存活学习子句数为二者之差；`peak_learnt_clauses` 记录该存活数的峰值，作为学习库内存占用的代理指标。
 
 ## 8. 假设求解与核心
@@ -167,8 +169,8 @@ better(a, b) = activity[a] > activity[b]
 
 - 单线程、顺序搜索，不利用多核/GPU。
 - `budget` 是冲突预算；`deadline` / `--timeout-ms` 是尽力而为的墙钟上限，不是硬实时保证。
-- 增量求解（`src/incremental.mbt`）跨调用保留根层传播结果、watch 表、学习子句、VSIDS 活动度与相位，每次调用撤销假设和非根层决策；并行搜索与 inprocessing 未实现；公开实例集评测见 `docs/BENCHMARKS.md` 第 8 节、`docs/PUBLIC-BENCHMARKS.md` 与 `docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md`。
-- 已实现递归子句最小化、LBD 窗口重启、proof-safe 根层预处理、有界 SSR / 变量消去、学习库条数目标与可选 EMA 活动度；EMA 默认关闭，公开入口边界为 `solve` / `solve_without_proof` / `solve_with_drup` 带 `ema_alpha~`，CLI 为 `--ema` / `--ema-alpha` 与 `Solver::set_ema_alpha`；`solve_with_deadline`、假设求解与最小核心不带 EMA。常驻 inprocessing 未实现；纯文字消除默认关闭。
+- 增量求解（`src/incremental.mbt`）跨调用保留根层传播结果、watch 表、学习子句、VSIDS 活动度与相位，每次调用撤销假设和非根层决策；并行搜索未实现；搜索期 inprocessing 已实现但默认关闭，只做 proof-safe 学习子句清理；公开实例集评测见 `docs/BENCHMARKS.md` 第 8 节、`docs/PUBLIC-BENCHMARKS.md` 与 `docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md`。
+- 已实现递归子句最小化、LBD 窗口重启、proof-safe 根层预处理、有界 SSR / 变量消去、学习库条数目标、可选 EMA 活动度与可选搜索期 proof-safe inprocessing；EMA 与 inprocessing 默认关闭。EMA 公开入口边界为 `solve` / `solve_without_proof` / `solve_with_drup` 带 `ema_alpha~`，CLI 为 `--ema` / `--ema-alpha` 与 `Solver::set_ema_alpha`；inprocessing 入口为四个一次性求解函数的 `inprocessing~`、`Solver::set_inprocessing` 与 CLI `--inprocessing`。`solve_with_deadline`、假设求解与最小核心不带 EMA。纯文字消除默认关闭。
 - `max_learnts` 是精简目标而非硬上限：正在作为根层赋值原因的子句会被锁定，实际存活可能短暂超出目标，`peak_learnt_clauses` 报告真实瞬时峰值。
 - `hard_max_learnts` 是可选硬上限（默认 `0` 关闭）：加入新学习子句前检查存活条数（锁定/单元/二值子句计入），达到上限先精简，仍无法降到上限以下则返回 `Unknown` 且不加入该子句；因此存活学习子句不会因学习继续增长。一次性入口与 CLI `--hard-max-learnts` 可用，增量入口用 `Solver::set_hard_max_learnts`。默认路径的统计、DRUP 输出与增量状态不变。
 - `ProofStep` 保留教学轨迹语义。无假设求解可通过 `solve_with_drup` 流式生成 UNSAT 证书，由独立的 RUP 检查器对照原始 CNF 验证。

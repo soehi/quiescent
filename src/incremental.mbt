@@ -13,6 +13,8 @@ pub struct Solver {
   priv mut calls : Int32
   /// 确定性 EMA 活动度系数；0.0 表示使用经典 VSIDS。
   priv mut ema_alpha : Double
+  /// 搜索期 proof-safe 化简开关；默认关闭，设置后对后续求解生效。
+  priv mut inprocessing : Bool
 }
 
 ///|
@@ -30,6 +32,23 @@ pub fn Solver::new(max_learnts~ : Int32 = 20_000) -> Solver {
     hard_max_learnts: 0,
     calls: 0,
     ema_alpha: 0.0,
+    inprocessing: false,
+  }
+}
+
+///|
+/// 设置搜索期 proof-safe 化简开关，默认 `false`。设置只影响后续对同一
+/// `Solver` 的增量/假设求解；搜索状态持有同一标志。启用时只在决策层 0
+/// 每 1000 次冲突以及每次调用回到根层后执行一遍，仅作用于学习子句区，
+/// 只做重复文字去重、删除重言式、删除被根层真值满足且未被原因链引用的
+/// 学习子句；不新增或缩短非重言子句，不改变默认关闭路径。
+pub fn Solver::set_inprocessing(self : Solver, enable : Bool) -> Unit raise {
+  self.inprocessing = enable
+  self.state.inprocessing = enable
+  // 后置条件：求解器与搜索状态必须持有同一标志。保留 raise 入口以匹配
+  // 公开签名，正常路径不会触发。
+  if self.inprocessing != self.state.inprocessing {
+    raise Failure("inprocessing 标志未同步到搜索状态")
   }
 }
 
@@ -172,12 +191,14 @@ fn Solver::search_pending(
     model_max~,
   )
   state.cancel_to_root()
-  let removed = if self.max_learnts >= 0 &&
-    state.live_learnts > self.max_learnts {
+  let mut removed = 0
+  if self.inprocessing {
+    // 回到根层后先做 proof-safe 化简；只删除学习子句，原因链已锁定保护。
+    removed += state.inprocess(-1, NoProof)
+  }
+  if self.max_learnts >= 0 && state.live_learnts > self.max_learnts {
     // 根层赋值都是原公式的逻辑推论，清理其学习原因后仍可保留赋值。
-    state.reduce(-1, NoProof, self.max_learnts, between_calls=true)
-  } else {
-    0
+    removed += state.reduce(-1, NoProof, self.max_learnts, between_calls=true)
   }
   (result, { ..stats, deleted_clauses: stats.deleted_clauses + removed, }, core)
 }
@@ -289,7 +310,12 @@ pub fn Solver::is_known_unsat(self : Solver) -> Bool {
 ///|
 /// 丢弃学习库和关联搜索状态。保留原始子句、累计统计及已知 UNSAT 标记。
 pub fn Solver::clear_learnts(self : Solver) -> Unit {
-  self.state = SearchState::new([], 0, ema_alpha=self.ema_alpha)
+  self.state = SearchState::new(
+    [],
+    0,
+    ema_alpha=self.ema_alpha,
+    inprocessing=self.inprocessing,
+  )
   self.installed = 0
   self.max_var = 0
 }

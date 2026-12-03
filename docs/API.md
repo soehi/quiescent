@@ -1,6 +1,6 @@
 # quiescent 公共 API 参考
 
-本文逐符号说明 `soehi/quiescent/src` 的公开 API。覆盖对象是 `docs/api-baseline.txt` 中的 56 个公开符号：20 个顶层函数、1 个 `suberror`、9 个 `struct`、2 个 `enum`，以及 `CnfBuilder` 的 10 个公开方法和 `Solver` 的 14 个公开方法。每个符号都有独立小节，代码块中的签名逐字取自基线；参数名、默认值与语义取自源码与测试。
+本文逐符号说明 `soehi/quiescent/src` 的公开 API。覆盖对象是 `docs/api-baseline.txt` 中的 57 个公开符号：20 个顶层函数、1 个 `suberror`、9 个 `struct`、2 个 `enum`，以及 `CnfBuilder` 的 10 个公开方法和 `Solver` 的 15 个公开方法。每个符号都有独立小节，代码块中的签名逐字取自基线；参数名、默认值与语义取自源码与测试。
 
 版本：`0.9.0-rc1`。本文只描述既有行为，不新增 API、不改变运行时。
 
@@ -377,10 +377,10 @@ let ok = @src.satisfies(
 **签名**：
 
 ```moonbit
-pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics, Array[ProofStep]) raise
+pub fn solve(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double, hard_max_learnts? : Int32, inprocessing? : Bool) -> (SolveResult, Statistics, Array[ProofStep]) raise
 ```
 
-**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度；`hard_max_learnts` 默认 `0`（关闭），正数为存活学习子句硬上限。
+**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度；`hard_max_learnts` 默认 `0`（关闭），正数为存活学习子句硬上限；`inprocessing` 默认 `false`，启用搜索期 proof-safe 学习子句化简（重复文字去重、删除重言式与根层满足且未锁定的学习子句）。默认 `false` 时结论、统计与证明输出不变。
 
 **返回值**：`(result, stats, proof)`。`proof` 在 UNSAT 时以 `Final` 结束，并包含求解过程中学到的子句（`Add`）；它不是可交付 DRUP 检查器的证书。硬上限触发 `Unknown` 时不产生 `Final`。
 
@@ -405,10 +405,10 @@ match result {
 **签名**：
 
 ```moonbit
-pub fn solve_with_assumptions(Array[Clause], Array[Literal], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise
+pub fn solve_with_assumptions(Array[Clause], Array[Literal], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, inprocessing? : Bool) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise
 ```
 
-**参数**：原始子句；`assumptions` 按给定顺序作为决策文字压入连续决策层；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`。
+**参数**：原始子句；`assumptions` 按给定顺序作为决策文字压入连续决策层；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`inprocessing` 默认 `false`，语义与 `solve` 相同，只影响搜索期学习库清理，不改变假设核心语义。
 
 **返回值**：`(result, stats, proof, core)`。UNSAT 时 `core` 是导致冲突的假设子集，**不保证最小**；空集表示原公式本身 UNSAT。`Sat` 时模型满足全部假设；`Sat` / `Unknown` 时 `core` 为空数组。
 
@@ -455,10 +455,10 @@ let (result, stats) = @src.solve_with_deadline(clauses, deadline_ms=100)
 **签名**：
 
 ```moonbit
-pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics) raise
+pub fn solve_with_drup(Array[Clause], emit~ : (String) -> Unit raise, budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, ema_alpha? : Double, hard_max_learnts? : Int32, inprocessing? : Bool) -> (SolveResult, Statistics) raise
 ```
 
-**参数**：原始子句；`emit` 接收每条 DRUP 行（新增子句、`d ` 删除行、最终 `0\n`）；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度，CLI 的 `--ema --drup` 会把它传给本入口；`hard_max_learnts` 默认 `0`（关闭），正数为硬上限。
+**参数**：原始子句；`emit` 接收每条 DRUP 行（新增子句、`d ` 删除行、最终 `0\n`）；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`ema_alpha` 默认 `0.0`（经典 VSIDS），`0 < ema_alpha <= 1` 时启用确定性 EMA 活动度，CLI 的 `--ema --drup` 会把它传给本入口；`hard_max_learnts` 默认 `0`（关闭），正数为硬上限；`inprocessing` 默认 `false`，启用后按与 `reduce_learnts` 相同口径输出学习子句删除行，不新增 RAT/DRAT-UP 步骤，因此 `--inprocessing --drup` 的证书仍可被 RUP 检查器验证。
 
 **返回值**：`(result, stats)`。仅 `Unsat` 的输出是完整证书；`Sat` / `Unknown` 可能留下不完整中间行，不得作为 UNSAT 证据。证书应使用原始输入子句检查。
 
@@ -508,10 +508,10 @@ let (result, stats, _, core) = @src.solve_with_minimal_core(
 **签名**：
 
 ```moonbit
-pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool, ema_alpha? : Double, hard_max_learnts? : Int32) -> (SolveResult, Statistics) raise
+pub fn solve_without_proof(Array[Clause], budget? : Int32, deadline? : Deadline?, max_learnts? : Int32, bounded_preprocess? : Bool, ema_alpha? : Double, hard_max_learnts? : Int32, inprocessing? : Bool) -> (SolveResult, Statistics) raise
 ```
 
-**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`bounded_preprocess` 默认 `false`。为 `true` 且 `budget > 0` 时追加有界 SSR/BVE，并在 SAT 时重建模型；`ema_alpha` 默认 `0.0`，启用规则同 `solve`，并贯穿有界预处理后的搜索；`hard_max_learnts` 默认 `0`（关闭），正数为硬上限，同样贯穿两条路径。
+**参数**：原始子句；`budget` 默认 `100_000`；`deadline` 默认 `None`；`max_learnts` 默认 `20_000`；`bounded_preprocess` 默认 `false`。为 `true` 且 `budget > 0` 时追加有界 SSR/BVE，并在 SAT 时重建模型；`ema_alpha` 默认 `0.0`，启用规则同 `solve`，并贯穿有界预处理后的搜索；`hard_max_learnts` 默认 `0`（关闭），正数为硬上限，同样贯穿两条路径；`inprocessing` 默认 `false`，贯穿无证明搜索与有界预处理后的搜索。
 
 **返回值**：`(result, stats)`。默认路径仍执行 proof-safe 根层单元传播；`bounded_preprocess=true` 只适用于无假设、无证书的一次性求解。
 
@@ -1300,6 +1300,29 @@ let solver = @src.new_solver()
 solver.set_hard_max_learnts(1_000) // 0 表示关闭
 ```
 
+### `Solver::set_inprocessing`
+
+**用途**：设置增量求解器的搜索期 proof-safe 化简开关。
+
+**签名**：
+
+```moonbit
+pub fn Solver::set_inprocessing(Self, Bool) -> Unit raise
+```
+
+**参数**：`enable`，默认 `false`。启用后，求解器在决策层 0 每 1000 次冲突执行一遍化简，并在每次增量/假设调用回到根层后执行；只处理 `index >= first_learnt` 的学习子句区，跳过 `protect` 指定的刚学子句与原因链锁定的子句。允许的操作仅限重复文字按首次顺序去重、删除重言式学习子句、删除被根层真值文字满足且未被 `reasons` 引用的学习子句；不新增非重言子句，也不改变非重言子句的文字集合（仅移除重复出现的文字），不做 RAT/DRAT-UP，不修改原句区、赋值、层级或原因链。二元子句精炼未实现：无法在不引入 RAT 的前提下证明其保持可证性，按契约第 6 条回退为上述安全子集。删除时同步压缩 `clauses`/`lbds`、重映射 watch 下标与原因下标、递减存活学习计数；DRUP 路径按 `reduce_learnts` 的方式输出删除行。
+
+**返回值**：`Unit`；设置在 `clear_learnts` / `reset` 后保留，对后续增量与假设求解生效。搜索状态与求解器持有同一标志。
+
+**错误/Unknown 语义**：不因正常输入报错；签名保留 `raise` 以匹配公开接口。默认 `false` 时结论、统计与证明输出与未引入该功能时完全一致。
+
+**最小示例**：
+
+```moonbit
+let solver = @src.new_solver()
+solver.set_inprocessing(true)
+```
+
 ### `Solver::solve`
 
 **用途**：在当前公式上求解。
@@ -1310,7 +1333,7 @@ solver.set_hard_max_learnts(1_000) // 0 表示关闭
 pub fn Solver::solve(Self, assumptions? : Array[Literal], budget? : Int32, deadline? : Deadline?) -> (SolveResult, Statistics, Array[Literal]) raise
 ```
 
-**参数**：`assumptions` 默认空数组；`budget` 默认 `100_000`；`deadline` 默认 `None`。`max_learnts` 在构造 `Solver` 时固定。
+**参数**：`assumptions` 默认空数组；`budget` 默认 `100_000`；`deadline` 默认 `None`。`max_learnts` 在构造 `Solver` 时固定；搜索期化简开关由 `Solver::set_inprocessing` 设置，默认关闭。
 
 **返回值**：`(result, stats, core)`。`assumptions` 为空时等价于普通可满足性检查；UNSAT 时 `core` 是导致冲突的假设子集（不保证最小，空集表示原公式本身 UNSAT）。`stats` 是本次调用统计，不含之前的调用。
 

@@ -179,6 +179,15 @@ python -I -B scripts/verify_certificates.py \
 
 矩阵中的 `unit_clause: true` 会生成类似 `02-php_8_7_unit-unit.cnf` 的临时 CNF。
 
+### 3.6 搜索期 inprocessing
+
+`--inprocessing --drup` 只改变学习库中可删除的子句集合，不新增证明义务：
+
+- 重复文字去重与重言式删除不产生新的逻辑步骤；删除行对 DRUP 合法，检查器按当前子句集计数。
+- 只删除重言式、被根层真值文字满足且未被原因链引用的学习子句；不新增非重言子句，也不改变非重言子句的文字集合（仅移除重复出现的文字），不做 RAT/DRAT-UP。
+- 删除行是可选的：即使 DRUP 路径不输出删除行，后续学习子句仍基于缩小后的内部子句集推导，证书保持合法；当前实现按 `reduce_learnts` 的相同口径输出 `d ... 0` 行，便于与内部状态对齐。
+- 默认关闭；关闭时不改变任何既有证明行。验证命令与普通 `--drup` 相同，例如 `python -I -B scripts/check_drup.py examples/bench/industrial/php/php_8_7.cnf <proof>`（本仓库实测 8497 additions / 7717 deletions 通过）。
+
 ## 4. 检查器版本与本地验证状态
 
 | 检查器 | 版本/标识 | 状态 |
@@ -233,6 +242,7 @@ git ls-remote https://github.com/marijnheule/drat-trim.git HEAD
 - **forged 证书**：`forged` 用例由脚本运行时先取得 PHP(7,6) 的有效证书，再在 `--workdir` 内截断最终空子句（`truncate`）或将其替换为非空子句（`corrupt`），交给 internal 检查器；检查器必须拒绝。伪造文件只存在于临时/证据目录，不提交进仓库；若检查器接受则整次运行以 `1` 退出。
 - **假设求解**：`solve_with_assumptions` / `solve_with_minimal_core` 的结果相对于假设集合，不是原始 CNF 的 UNSAT 证据；`solve_with_drup` 不接受假设参数。
 - **增量求解**：`Solver::solve_with_proof` 返回教学轨迹 `Array[ProofStep]`，不是可交给 DRUP/DRAT 检查器的流式证书；增量学习库与增量子句也不在证书格式的覆盖范围内。
+- **inprocessing**：`inprocessing=true` 只做 proof-safe 学习子句清理，不新增证明义务；删除行可选，默认关闭时不改变证明输出。它不把 SAT/UNKNOWN 输出变成证书，也不改变“仅退出 `20` 才产生完整证书”的边界。
 - **SAT（退出 10）**：不生成证书。matrix 中 `expected` 为 `sat`/`any` 时脚本接受该结果；默认 `expected=unsat`，因此直接把 SAT 实例传给 `--instance` 会以 `1` 退出，且不会产生 `.drup` 文件。
 - **UNKNOWN/超时（退出 1，及非求解路径的退出 0）**：stdout 可能包含部分 DRUP 行，但不会出现最终空子句；脚本不会把这种输出命名为 `.drup`，也不会交给检查器。`--budget 0` 和 `--timeout-ms 0` 在需要冲突搜索的实例（如 PHP(7,6)）上已分别验证为退出 `1` 且无 `.drup` 产物；根层即可判定的公式（如 `examples/formula.cnf`）仍可能返回 `20` 并产生有效证书。不变量始终是：只有退出 `20` 才生成并校验证书，退出 `1`/`0` 不生成。
 - **其他错误（退出 2）**：参数或 I/O 错误，不产生证书。

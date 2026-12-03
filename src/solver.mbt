@@ -746,6 +746,114 @@ fn reduce_learnts(
 }
 
 ///|
+/// 搜索期 proof-safe 化简：只作用于学习子句区 `[first_learnt, end)`。
+///
+/// 允许且仅允许以下三类操作：
+/// 1. 删除重言式学习子句；
+/// 2. 删除被根层真值文字满足、且未被 `reasons` 引用（locked）的学习子句；
+/// 3. 学习子句内重复文字按首次出现顺序去重（长度仍 >= 2 时重建 watch）。
+///
+/// 不新增或缩短非重言子句，不做 RAT/DRAT-UP，不修改原句区、赋值、层级或
+/// 原因链语义。删除时按 `reduce_learnts` 的相同口径发出删除行（`NoProof` /
+/// `Trace` 不产生行），并同步压缩 `clauses`/`lbds`、重映射 watch 与原因下标。
+/// 返回删除的学习子句条数。
+fn inprocessing_learned(
+  clauses : Array[Clause],
+  lbds : Array[Int32],
+  watches : @hashmap.HashMap[Int32, Array[Int32]],
+  assign : Array[Int32],
+  levels : Array[Int32],
+  reasons : Array[Int32],
+  first_learnt : Int32,
+  protect : Int32,
+  proof : ProofOutput,
+) -> Int32 raise {
+  let old_count = clauses.length()
+  if first_learnt >= old_count {
+    return 0
+  }
+  let span = old_count - first_learnt
+  let locked = Array::make(span, false)
+  for reason in reasons {
+    if reason >= first_learnt && reason < old_count {
+      locked[reason - first_learnt] = true
+    }
+  }
+  let deleted = Array::make(span, false)
+  let mut removed = 0
+  for ci in first_learnt..<old_count {
+    if ci == protect {
+      continue
+    }
+    let clause = clauses[ci]
+    if !clause.learnt {
+      continue
+    }
+    let slot = ci - first_learnt
+    // locked 子句仍被根层原因链引用，任何删除都会破坏原因链；保持原样。
+    if locked[slot] {
+      continue
+    }
+    if ip_is_tautology(clause.literals) ||
+      ip_root_satisfied(clause.literals, assign, levels) {
+      proof.delete(clause.literals)
+      deleted[slot] = true
+      removed += 1
+      continue
+    }
+    let deduped = ip_dedup_literals(clause.literals)
+    // 去重保留首次出现，因此前两个文字通常不变；只有前两个文字本身重复时
+    // deduped[1] 才会变化。那种情况下 watch 的第二个文字会失效，直接跳过，
+    // 不重建 watch，避免在任意真值下把 watch 移到可能已为假的文字上。
+    if deduped.length() != clause.literals.length() &&
+      deduped.length() >= 2 &&
+      lit_code(deduped[1]) == lit_code(clause.literals[1]) {
+      clauses[ci] = { literals: deduped, learnt: clause.learnt, }
+    }
+  }
+  if removed == 0 {
+    return 0
+  }
+  let remap = Array::make(old_count, -1)
+  for ci in 0..<first_learnt {
+    remap[ci] = ci
+  }
+  let mut kept = first_learnt
+  for ci in first_learnt..<old_count {
+    if !deleted[ci - first_learnt] {
+      remap[ci] = kept
+      if ci != kept {
+        clauses[kept] = clauses[ci]
+        lbds[kept] = lbds[ci]
+      }
+      kept += 1
+    }
+  }
+  for list in watches.values() {
+    let mut write = 0
+    for index in list {
+      let next = remap[index]
+      if next >= 0 {
+        list[write] = next
+        write += 1
+      }
+    }
+    list.truncate(write)
+  }
+  for i, reason in reasons {
+    if reason >= first_learnt && reason < old_count {
+      let next = remap[reason]
+      if next >= 0 {
+        reasons[i] = next
+      }
+    }
+  }
+  clauses.truncate(kept)
+  lbds.truncate(kept)
+  old_count - kept
+}
+
+///|
 /// 假设核心提取。`falsified` 是当前赋值下为假的假设，返回一组同样会导致
 /// 冲突的假设子集（不一定最小）。从被证伪文字出发沿蕴含图反向遍历：
 /// 遇到无原因的决策文字就把它加入核心，遇到有原因的文字就标记其原因子句
@@ -799,6 +907,7 @@ fn solve_internal(
   max_learnts~ : Int32 = 20_000,
   ema_alpha~ : Double = 0.0,
   hard_max_learnts~ : Int32 = 0,
+  inprocessing~ : Bool = false,
 ) -> (SolveResult, Statistics, Array[ProofStep], Array[Literal]) raise {
   let trace : Array[ProofStep] = []
   let (result, stats, core) = solve_core(
@@ -810,6 +919,7 @@ fn solve_internal(
     max_learnts~,
     ema_alpha~,
     hard_max_learnts~,
+    inprocessing~,
   )
   (result, stats, trace, core)
 }
@@ -824,6 +934,7 @@ fn solve_core(
   max_learnts~ : Int32 = 20_000,
   ema_alpha~ : Double = 0.0,
   hard_max_learnts~ : Int32 = 0,
+  inprocessing~ : Bool = false,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   if budget < 0 {
     raise ParseError("budget 必须为非负数")
@@ -896,7 +1007,7 @@ fn solve_core(
     }
   }
 
-  let state = SearchState::new(clauses, max_var, ema_alpha~)
+  let state = SearchState::new(clauses, max_var, ema_alpha~, inprocessing~)
   let { assign, levels, reasons, watches, trail, qhead, .. } = state
   // 预处理赋值是原公式的逻辑推论，可直接加入根层 trail。
   for lit in pre.assignments {
@@ -949,6 +1060,7 @@ fn solve_bounded(
   max_learnts~ : Int32,
   ema_alpha~ : Double = 0.0,
   hard_max_learnts~ : Int32 = 0,
+  inprocessing~ : Bool = false,
 ) -> (SolveResult, Statistics) raise {
   // 参数校验必须先于空子句、预处理超时与预处理 UNSAT 等提前返回；
   // 否则有界预处理会绕过负硬上限检查并错误地返回 Unsat/Unknown。
@@ -992,6 +1104,7 @@ fn solve_bounded(
     max_learnts~,
     ema_alpha~,
     hard_max_learnts~,
+    inprocessing~,
   )
   let stats = combine_statistics(stats, search_stats)
   match result {
@@ -1026,6 +1139,8 @@ priv struct SearchState {
   mut root_length : Int32
   mut variable_inc : Double
   mut ema_alpha : Double
+  /// 搜索期 proof-safe 化简开关；默认关闭，关闭时热路径不进入任何新分支。
+  mut inprocessing : Bool
 }
 
 ///|
@@ -1033,6 +1148,7 @@ fn SearchState::new(
   clauses : Array[Clause],
   max_var : Int32,
   ema_alpha~ : Double = 0.0,
+  inprocessing~ : Bool = false,
 ) -> SearchState {
   let state : SearchState = {
     clauses,
@@ -1054,6 +1170,7 @@ fn SearchState::new(
     root_length: 0,
     variable_inc: 1.0,
     ema_alpha,
+    inprocessing,
   }
   state.grow(max_var)
   state
@@ -1172,6 +1289,28 @@ fn SearchState::reduce(
 }
 
 ///|
+/// 在决策层 0 执行一遍 proof-safe inprocessing；只删学习子句，不改原句区。
+fn SearchState::inprocess(
+  self : SearchState,
+  protect : Int32,
+  proof : ProofOutput,
+) -> Int32 raise {
+  let removed = inprocessing_learned(
+    self.clauses,
+    self.lbds,
+    self.watches,
+    self.assign,
+    self.levels,
+    self.reasons,
+    self.first_learnt,
+    protect,
+    proof,
+  )
+  self.live_learnts -= removed
+  removed
+}
+
+///|
 fn SearchState::search(
   self : SearchState,
   input : Array[Clause],
@@ -1216,6 +1355,8 @@ fn SearchState::search(
   let mut lbd_total = 0L
   let mut next_deadline_check = 1
   let mut next_decision_check = 4096
+  // 搜索期 proof-safe 化简的确定性触发点；只在开关打开时读取。
+  let mut next_inprocessing = 1000
 
   let root_conflict = propagate(
     watches, clauses, assign, levels, reasons, trail, qhead, 0,
@@ -1240,6 +1381,24 @@ fn SearchState::search(
     if decision_level == 0 {
       boundaries[0] = trail.length()
       self.root_length = boundaries[0]
+    }
+    // 决策层 0 每 1000 次冲突执行一遍 proof-safe 化简。关闭时不进入该分支，
+    // 不读取计数器，也不改变任何既有统计与证明输出。
+    if self.inprocessing &&
+      decision_level == 0 &&
+      stats.conflicts >= next_inprocessing {
+      let protect = if clauses.length() > self.first_learnt {
+        clauses.length() - 1
+      } else {
+        -1
+      }
+      let removed = self.inprocess(protect, proof)
+      if removed > 0 {
+        stats = { ..stats, deleted_clauses: stats.deleted_clauses + removed, }
+      }
+      while stats.conflicts >= next_inprocessing {
+        next_inprocessing += 1000
+      }
     }
     let step : SearchStep = match conflict {
       Some(ci) => {

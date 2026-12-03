@@ -7,10 +7,11 @@
 ### 新增
 
 - 学习库硬上限：`solve` / `solve_without_proof` / `solve_with_drup` 新增可选 `hard_max_learnts? : Int32 = 0`，新增 `Solver::set_hard_max_learnts(cap)`，CLI 新增 `--hard-max-learnts N`。`0` 关闭并逐字节保持现有行为；正数表示存活学习子句（含锁定/单元/二值子句）硬上限，加入新学习子句前先精简，仍达到上限则返回 `Unknown("学习库硬上限 N 已到达")` 且不加入该子句。负数在库层抛 `ParseError`，CLI 退出 `2`。软目标 `max_learnts` 语义不变。
+- 搜索期 proof-safe 化简（默认关闭）：`solve` / `solve_with_assumptions` / `solve_without_proof` / `solve_with_drup` 新增可选 `inprocessing? : Bool = false`，新增 `Solver::set_inprocessing(enable)`，CLI 新增 `--inprocessing`。启用时在决策层 0 每 1000 次冲突及增量调用回到根层后，仅对学习子句区执行重复文字去重、删除重言式、删除被根层真值文字满足且未被原因链锁定的子句；不新增非重言子句，也不改变非重言子句的文字集合（仅移除重复出现的文字），不做 RAT/DRAT-UP，不修改原句区与赋值/层级/原因链。删除时同步压缩 `clauses`/`lbds`、重映射 watch 与原因下标并递减存活学习计数，DRUP 路径输出删除行。默认 `false` 时结论、统计与证明输出与既有路径逐字段一致。
 
 ### 文档
 
-- 同步 `docs/API.md`（56 个公开符号）、`docs/api-baseline.txt`、`docs/INTEGRATION.md`、`docs/arch.md`、`ARCHITECTURE.md`、`docs/ERRORS.md` 的资源边界与错误分类。
+- 同步 `docs/API.md`（57 个公开符号）、`docs/api-baseline.txt`、`docs/INTEGRATION.md`、`docs/arch.md`、`ARCHITECTURE.md`、`docs/CERTIFICATES.md` 的 inprocessing 安全边界与资源边界。
 
 ## [0.9.0-rc1] - 2026-12-02
 

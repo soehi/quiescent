@@ -67,6 +67,7 @@ pub fn solve_with_drup(
   max_learnts~ : Int32 = 20_000,
   ema_alpha~ : Double = 0.0,
   hard_max_learnts~ : Int32 = 0,
+  inprocessing~ : Bool = false,
 ) -> (SolveResult, Statistics) raise {
   if hard_max_learnts < 0 {
     raise ParseError(
@@ -85,6 +86,7 @@ pub fn solve_with_drup(
     max_learnts~,
     ema_alpha~,
     hard_max_learnts~,
+    inprocessing~,
   )
   (result, stats)
 }

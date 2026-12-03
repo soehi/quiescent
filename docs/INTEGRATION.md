@@ -144,6 +144,18 @@ fn incremental_check(rules : Array[@src.Clause]) -> Unit raise {
 - 只适用于无假设、无证书的一次性求解；与 `--proof` / `--drup` 同时使用会被拒绝。BVE 对未来假设或增量子句不安全，因此不接入 `Solver`。
 - `Statistics.preprocessed_clauses` / `preprocessed_literals` / `eliminated_variables` 报告净化简量；默认路径下前两项也可能非零，后一项为 0。
 
+## 5.3 搜索期 proof-safe 化简
+
+默认关闭。一次性入口用 `inprocessing=true`，增量入口用 `Solver::set_inprocessing(true)`，CLI 用 `--inprocessing`。设置只影响后续求解，跨 `clear_learnts` / `reset` 保留。
+
+- 触发点：决策层 0 每 1000 次冲突（确定性冲突计数），以及每次增量/假设调用回到根层之后。
+- 作用域：只遍历 `index >= first_learnt` 的学习子句；跳过本轮回溯刚学到的子句（`protect`）以及被根层赋值原因链引用的 locked 子句。原句区、赋值、层级、原因链都不修改。
+- 允许操作：学习子句内重复文字按首次出现顺序去重；删除重言式；删除被根层真值文字满足且未被原因引用的学习子句。不新增非重言子句，也不改变非重言子句的文字集合（仅移除重复出现的文字），不做 RAT/DRAT-UP。
+- 删除后同步压缩 `clauses`/`lbds`、重映射 watch 与原因下标、递减存活学习计数，`first_learnt` 语义不变；`Statistics.deleted_clauses` 计入删除条数，`peak_learnt_clauses` 仍报告真实峰值。
+- 证书：删除步骤对 DRUP 合法；启用后仍只产生 RUP 新增与子句删除，`--inprocessing --drup` 的证书可直接用 `scripts/check_drup.py` 复核。默认关闭时不改变任何既有证明行。
+- 资源边界：该 pass 在每次触发时线性扫描学习子句并重建 watch 映射；开销与存活学习子句数成正比，不引入额外常驻结构。默认关闭时不进入新分支，无额外时间或内存成本。
+- 与假设/增量兼容：`Solver` 只在根层执行，假设与本轮非根层决策已撤销，因此不会删除依赖临时假设的赋值链；SAT 模型仍按原公式复核。
+
 ## 6. 证书验收
 
 生成与检查：

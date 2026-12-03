@@ -19,6 +19,7 @@ struct Options {
   mut quiet : Bool
   mut ema : Bool
   mut ema_alpha : Double?
+  mut inprocessing : Bool
 }
 
 ///|
@@ -74,7 +75,7 @@ fn print_help() -> Unit raise {
     "Usage: quiescent <command> [options]\n" +
     "\n" +
     "Commands:\n" +
-    "  solve [--budget N] [--max-learnts N] [--hard-max-learnts N] [--timeout-ms N] [--bounded-preprocess] [--ema [--ema-alpha FLOAT]] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
+    "  solve [--budget N] [--max-learnts N] [--hard-max-learnts N] [--timeout-ms N] [--inprocessing] [--bounded-preprocess] [--ema [--ema-alpha FLOAT]] [--proof | --drup | --json] [--quiet] [FILE|-]\n" +
     "      Solve a DIMACS CNF file (default: stdin).\n" +
     "  sudoku [FILE|-]\n" +
     "      Solve a 9x9 sudoku (0 or blank means empty).\n" +
@@ -90,6 +91,9 @@ fn print_help() -> Unit raise {
     "  --max-learnts N  Reduction target for learned clauses (default: 20000)\n" +
     "  --hard-max-learnts N  Hard cap on live learned clauses (default: 0 = off);\n" +
     "              over the cap returns UNKNOWN (exit 1) instead of growing\n" +
+    "  --inprocessing  Enable proof-safe search-time learned-clause cleanup\n" +
+    "                  (default off; only deletes tautological or root-satisfied\n" +
+    "                  unlocked learned clauses and deduplicates literals)\n" +
     "  --bounded-preprocess  Enable bounded SSR and variable elimination (no proof)\n" +
     "  --timeout-ms N  Wall-clock deadline in milliseconds, including input\n" +
     "                  parsing; returns UNKNOWN (exit 1) when exhausted\n" +
@@ -465,6 +469,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
     quiet: false,
     ema: false,
     ema_alpha: None,
+    inprocessing: false,
   }
   let mut positional_only = false
   let mut index = 0
@@ -514,6 +519,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
             parse_nonnegative(arguments[index], "--timeout-ms"),
           )
         }
+        "--inprocessing" => options.inprocessing = true
         "--bounded-preprocess" => options.bounded_preprocess = true
         "--proof" => options.proof = true
         "--drup" => options.drup = true
@@ -579,6 +585,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       max_learnts=options.max_learnts,
       ema_alpha~,
       hard_max_learnts=options.hard_max_learnts,
+      inprocessing=options.inprocessing,
     )
     if flush_output() != 0 {
       raise Failure("cannot flush DRUP to stdout")
@@ -603,6 +610,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       max_learnts=options.max_learnts,
       ema_alpha~,
       hard_max_learnts=options.hard_max_learnts,
+      inprocessing=options.inprocessing,
     )
   } else {
     let (result, stats) = @src.solve_without_proof(
@@ -613,6 +621,7 @@ fn command_solve(arguments : Array[String]) -> Command raise {
       bounded_preprocess=options.bounded_preprocess,
       ema_alpha~,
       hard_max_learnts=options.hard_max_learnts,
+      inprocessing=options.inprocessing,
     )
     (result, stats, [])
   }
