@@ -13,6 +13,12 @@ is observed and no complete certificate is emitted.  A `forged` entry makes the
 script generate a valid PHP(7,6) proof, damage one necessary line in a private
 work directory, and require the internal checker to reject it.
 
+Entries that describe downloaded SAT Competition instances set `cache_path`
+(relative to `--cache`), `sha256` and `bytes`.  Their CNF is resolved from the
+cache and checked (existence, size, SHA-256) before any solver runs; a missing
+or mismatching file is a usage error (exit 2), never a skip.  `--cache` defaults
+to `scripts/fetch_industrial.py`'s `default_cache()`.
+
 Exit codes:
   0  every requested instance matched its expected result and certificate checks passed
   1  a certificate was rejected, an instance returned the wrong result, or a negative case
@@ -23,6 +29,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -31,11 +38,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CHECK_DRUP = REPO_ROOT / "scripts" / "check_drup.py"
+FETCH_INDUSTRIAL = REPO_ROOT / "scripts" / "fetch_industrial.py"
 CLI_CANDIDATES = (
     REPO_ROOT / "_build" / "native" / "release" / "build" / "cmd" / "main" / "main.exe",
     REPO_ROOT / "_build" / "native" / "release" / "build" / "cmd" / "main" / "main",
@@ -76,6 +85,10 @@ class Job:
     expected_exit: int | None = None
     forged: str | None = None
     require_deletions: bool = False
+    cache_path: str | None = None
+    sha256: str | None = None
+    bytes: int | None = None
+    gbd_id: str | None = None
 
     @property
     def label(self) -> str:
@@ -91,6 +104,10 @@ class Outcome:
     proof: Path | None = None
     checker: str | None = None
     deletions: int | None = None
+    additions: int | None = None
+    elapsed: float | None = None
+    proof_bytes: int | None = None
+    proof_sha256: str | None = None
 
 
 def safe_stem(text: str) -> str:
@@ -128,6 +145,56 @@ def load_internal_checker():
     if not hasattr(module, "check"):
         raise UsageError(f"internal checker has no check() function: {CHECK_DRUP}")
     return module.check
+
+
+def load_fetch_module():
+    """Load fetch_industrial.py so --cache uses exactly its default rules."""
+    if not FETCH_INDUSTRIAL.is_file():
+        raise UsageError(f"cache helper is missing: {FETCH_INDUSTRIAL}")
+    spec = importlib.util.spec_from_file_location("quiescent_fetch_industrial", FETCH_INDUSTRIAL)
+    if spec is None or spec.loader is None:
+        raise UsageError(f"cannot load cache helper: {FETCH_INDUSTRIAL}")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as error:  # pragma: no cover - defensive import guard
+        raise UsageError(f"cannot load cache helper {FETCH_INDUSTRIAL}: {error}") from error
+    for attribute in ("default_cache", "sha256"):
+        if not hasattr(module, attribute):
+            raise UsageError(f"cache helper has no {attribute}(): {FETCH_INDUSTRIAL}")
+    return module
+
+
+def resolve_cache(explicit: str | None, fetch_module) -> Path:
+    cache = Path(explicit).expanduser() if explicit else fetch_module.default_cache()
+    return cache.expanduser().resolve()
+
+
+def verify_cache_entries(jobs: list[Job], cache: Path, fetch_module) -> list[str]:
+    """Check every cache-backed CNF before the solver runs.
+
+    Returns a list of human-readable problems; an empty list means all entries
+    are present with the pinned size and SHA-256.
+    """
+    problems: list[str] = []
+    for job in jobs:
+        if job.cache_path is None:
+            continue
+        cnf = cache / job.cache_path
+        if not cnf.is_file():
+            problems.append(f"{job.label}: missing {cnf}")
+            continue
+        size = cnf.stat().st_size
+        if job.bytes is not None and size != job.bytes:
+            problems.append(f"{job.label}: size mismatch for {cnf}: expected {job.bytes}, got {size}")
+            continue
+        if job.sha256 is not None:
+            actual = fetch_module.sha256(cnf)
+            if actual != job.sha256:
+                problems.append(
+                    f"{job.label}: sha256 mismatch for {cnf}: expected {job.sha256}, got {actual}"
+                )
+    return problems
 
 
 def resolve_external_checker(name: str) -> Path:
@@ -204,13 +271,49 @@ def parse_job(entry: object, matrix: Path) -> Job:
         "expected_exit",
         "forged",
         "require_deletions",
+        "gbd_id",
+        "cache_path",
+        "sha256",
+        "bytes",
     }
     unknown = sorted(set(entry) - allowed)
     if unknown:
         raise UsageError(f"{matrix}: unknown matrix keys: {', '.join(unknown)}")
     path = entry.get("path")
+    cache_path = entry.get("cache_path")
+    if cache_path is not None and (not isinstance(cache_path, str) or not cache_path):
+        raise UsageError(f"{matrix}: 'cache_path' must be a non-empty relative path string")
     if not isinstance(path, str) or not path:
-        raise UsageError(f"{matrix}: entry is missing a string 'path'")
+        if cache_path is None:
+            raise UsageError(f"{matrix}: entry is missing a string 'path'")
+        path = cache_path
+    gbd_id = entry.get("gbd_id")
+    if gbd_id is not None and (not isinstance(gbd_id, str) or not gbd_id):
+        raise UsageError(f"{matrix}: 'gbd_id' must be a non-empty string")
+    sha256 = entry.get("sha256")
+    if sha256 is not None and (
+        not isinstance(sha256, str)
+        or len(sha256) != 64
+        or any(character not in "0123456789abcdef" for character in sha256.lower())
+    ):
+        raise UsageError(f"{matrix}: 'sha256' must be a 64-character hex string")
+    bytes_value = entry.get("bytes")
+    if bytes_value is not None and (
+        not isinstance(bytes_value, int) or isinstance(bytes_value, bool) or bytes_value < 0
+    ):
+        raise UsageError(f"{matrix}: 'bytes' must be a non-negative integer")
+    if cache_path is not None:
+        if not isinstance(gbd_id, str) or not gbd_id:
+            raise UsageError(f"{matrix}: cache entry {path!r} must set 'gbd_id'")
+        if sha256 is None or bytes_value is None:
+            raise UsageError(
+                f"{matrix}: cache entry {path!r} must set both 'sha256' and 'bytes'"
+            )
+        if entry.get("certificate") is not None or entry.get("unit_clause"):
+            raise UsageError(
+                f"{matrix}: cache entries cannot combine 'cache_path' with "
+                "'certificate' or 'unit_clause'"
+            )
     expected = str(entry.get("expected", "unsat")).lower()
     if expected not in {"unsat", "sat", "any"}:
         raise UsageError(f"{matrix}: expected must be unsat, sat, or any")
@@ -283,6 +386,10 @@ def parse_job(entry: object, matrix: Path) -> Job:
         expected_exit=expected_exit,
         forged=forged,
         require_deletions=require_deletions,
+        cache_path=cache_path,
+        sha256=sha256,
+        bytes=bytes_value,
+        gbd_id=gbd_id,
     )
 
 
@@ -297,7 +404,35 @@ def load_matrix(path: Path) -> list[Job]:
         entries = data
     if not isinstance(entries, list):
         raise UsageError(f"{path}: expected a JSON list or an object with an 'instances' list")
-    return [parse_job(entry, path) for entry in entries]
+    jobs = [parse_job(entry, path) for entry in entries]
+    # 缓存条目必须与固定清单逐字段一致，避免 gbd_id/path/hash 人工维护漂移。
+    cache_jobs = [job for job in jobs if job.gbd_id is not None]
+    if cache_jobs:
+        manifest_path = Path(__file__).resolve().parent / "sat_competition_manifest.json"
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise UsageError(
+                f"cannot read {manifest_path} for cache-entry validation: {error}"
+            ) from error
+        by_id = {entry["gbd_id"]: entry for entry in manifest.get("instances", [])}
+        for job in cache_jobs:
+            entry = by_id.get(job.gbd_id)
+            if entry is None:
+                raise UsageError(
+                    f"{path}: gbd_id {job.gbd_id!r} is not in {manifest_path.name}"
+                )
+            if job.cache_path != entry.get("path"):
+                raise UsageError(
+                    f"{path}: cache_path for {job.gbd_id!r} must be "
+                    f"{entry.get('path')!r}"
+                )
+            if job.sha256 != entry.get("sha256") or job.bytes != entry.get("bytes"):
+                raise UsageError(
+                    f"{path}: sha256/bytes for {job.gbd_id!r} disagree with "
+                    f"{manifest_path.name}"
+                )
+    return jobs
 
 
 def expected_exit_codes(job: Job) -> frozenset[int]:
@@ -359,6 +494,27 @@ def count_deletion_lines(path: Path) -> int:
     return sum(1 for line in text.splitlines() if line.split()[:1] == ["d"])
 
 
+def count_addition_lines(path: Path) -> int:
+    try:
+        text = path.read_text(encoding="ascii", errors="strict")
+    except (OSError, UnicodeDecodeError):
+        return 0
+    total = 0
+    for line in text.splitlines():
+        fields = line.split()
+        if fields and fields[0] not in {"d", "c"}:
+            total += 1
+    return total
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def damage_certificate(source: Path, destination: Path, mode: str) -> Path:
     """Write a deliberately invalid copy of a valid certificate.
 
@@ -390,12 +546,12 @@ def tail(text: str, lines: int = 20) -> str:
     return "\n".join(rows[-lines:])
 
 
-def run_internal(check, cnf: Path, proof: Path) -> tuple[bool, str]:
+def run_internal(check, cnf: Path, proof: Path) -> tuple[bool, str, int | None, int | None]:
     try:
         additions, deletions = check(cnf, proof)
     except (OSError, ValueError) as error:
-        return False, f"INVALID: {error}"
-    return True, f"VERIFIED: {additions} additions, {deletions} deletions"
+        return False, f"INVALID: {error}", None, None
+    return True, f"VERIFIED: {additions} additions, {deletions} deletions", additions, deletions
 
 
 def run_external(checker: str, executable: Path, cnf: Path, proof: Path, log: Path) -> tuple[bool, str]:
@@ -433,14 +589,15 @@ def verify_certificate(
     cnf: Path,
     proof: Path,
     log: Path,
-) -> tuple[bool, str]:
+) -> tuple[bool, str, int | None, int | None]:
     if not proof.is_file():
-        return False, f"certificate is missing: {proof}"
+        return False, f"certificate is missing: {proof}", None, None
     if not certificate_ends_with_empty_clause(proof):
-        return False, "certificate does not end with the empty clause '0'"
+        return False, "certificate does not end with the empty clause '0'", None, None
     if checker == "internal":
         return run_internal(internal_check, cnf, proof)
-    return run_external(checker, executable, cnf, proof, log)
+    ok, detail = run_external(checker, executable, cnf, proof, log)
+    return ok, detail, None, None
 
 
 def solve_instance(
@@ -540,7 +697,7 @@ def verify_forged(
             source_proof,
             "internal",
         )
-    ok, detail = run_internal(internal_check, cnf, source_proof)
+    ok, detail, _, _ = run_internal(internal_check, cnf, source_proof)
     if not ok:
         return Outcome(
             job,
@@ -606,7 +763,7 @@ def verify_job(
         if job.expected == "sat":
             return Outcome(job, "error", "a provided certificate cannot have expected=sat")
         deliverables = [workdir / f"{stem}.{checker}.log"]
-        ok, detail = verify_certificate(
+        ok, detail, additions, _ = verify_certificate(
             checker, internal_check, executable, cnf, proof, deliverables[0]
         )
         artifacts.extend(deliverables)
@@ -620,6 +777,7 @@ def verify_job(
                 proof,
                 checker,
                 deletions,
+                additions,
             )
         if ok:
             return Outcome(
@@ -630,9 +788,17 @@ def verify_job(
                 proof=proof,
                 checker=checker,
                 deletions=deletions,
+                additions=additions,
             )
         return Outcome(
-            job, "fail", detail, solver_exit=None, proof=proof, checker=checker, deletions=deletions
+            job,
+            "fail",
+            detail,
+            solver_exit=None,
+            proof=proof,
+            checker=checker,
+            deletions=deletions,
+            additions=additions,
         )
 
     if job.unit_clause:
@@ -694,7 +860,7 @@ def verify_job(
                 checker,
                 deletions,
             )
-        ok, detail = verify_certificate(
+        ok, detail, additions, _ = verify_certificate(
             checker, internal_check, executable, cnf, proof, workdir / f"{stem}.{checker}.log"
         )
         artifacts.append(workdir / f"{stem}.{checker}.log")
@@ -707,8 +873,18 @@ def verify_job(
                 proof,
                 checker,
                 deletions,
+                additions,
             )
-        return Outcome(job, "fail", detail, solver_exit, proof, checker, deletions)
+        return Outcome(
+            job,
+            "fail",
+            detail,
+            solver_exit,
+            proof,
+            checker,
+            deletions,
+            additions,
+        )
 
     if solver_exit == SOLVER_EXIT_SAT:
         if stdout_holds_complete_certificate(stdout):
@@ -760,6 +936,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cli", metavar="PATH", help="native CLI; defaults to the release build")
     parser.add_argument("--budget", type=int, default=100_000)
     parser.add_argument("--timeout", type=float, help="solver wall-clock limit per instance, in seconds")
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        metavar="DIR",
+        help=(
+            "SAT Competition instance cache for matrix entries with cache_path; "
+            "defaults to fetch_industrial.default_cache()"
+        ),
+    )
     parser.add_argument("--workdir", type=Path, help="directory for generated certificates and logs")
     parser.add_argument("--keep", action="store_true", help="keep generated certificates and logs")
     return parser
@@ -785,6 +970,29 @@ def main(argv: list[str] | None = None) -> int:
     except UsageError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return EXIT_USAGE
+
+    cache: Path | None = None
+    cache_jobs = [job for job in matrix_jobs if job.cache_path is not None]
+    if cache_jobs or args.cache is not None:
+        try:
+            fetch_module = load_fetch_module()
+            cache = resolve_cache(str(args.cache) if args.cache is not None else None, fetch_module)
+            for job in cache_jobs:
+                # parse_job guarantees cache_path is a non-empty string.
+                job.path = cache / (job.cache_path or "")
+            problems = verify_cache_entries(cache_jobs, cache, fetch_module)
+        except UsageError as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return EXIT_USAGE
+        except OSError as error:
+            print(f"ERROR: cannot verify cache {cache}: {error}", file=sys.stderr)
+            return EXIT_USAGE
+        if problems:
+            print(f"ERROR: cache verification failed (cache={cache}):", file=sys.stderr)
+            for problem in problems:
+                print(f"  {problem}", file=sys.stderr)
+            return EXIT_USAGE
+
     applicable = [job for job in matrix_jobs if args.checker in job.checkers]
     skipped = [job for job in matrix_jobs if args.checker not in job.checkers]
     jobs = list(applicable)
@@ -824,6 +1032,7 @@ def main(argv: list[str] | None = None) -> int:
     outcomes: list[Outcome] = []
     try:
         for index, job in enumerate(jobs):
+            started = time.perf_counter()
             try:
                 outcome = verify_job(
                     args.checker,
@@ -841,12 +1050,35 @@ def main(argv: list[str] | None = None) -> int:
                 outcome = Outcome(job, "error", str(error))
             except OSError as error:
                 outcome = Outcome(job, "error", f"I/O error: {error}")
+            outcome.elapsed = time.perf_counter() - started
+            if outcome.proof is not None and outcome.proof.is_file():
+                outcome.proof_bytes = outcome.proof.stat().st_size
+                outcome.proof_sha256 = file_sha256(outcome.proof)
             outcomes.append(outcome)
             prefix = "PASS" if outcome.status == "pass" else "FAIL"
             print(f"[{prefix}] {outcome.job.label}: {outcome.detail}")
-            if outcome.status == "pass" and outcome.proof is not None:
-                deleted = outcome.deletions if outcome.deletions is not None else count_deletion_lines(outcome.proof)
-                print(f"       certificate: {outcome.proof} ({deleted} deletion lines)")
+            if outcome.proof is not None and outcome.proof.is_file():
+                deleted = (
+                    outcome.deletions
+                    if outcome.deletions is not None
+                    else count_deletion_lines(outcome.proof)
+                )
+                added = (
+                    outcome.additions
+                    if outcome.additions is not None
+                    else count_addition_lines(outcome.proof)
+                )
+                size = (
+                    outcome.proof_bytes
+                    if outcome.proof_bytes is not None
+                    else outcome.proof.stat().st_size
+                )
+                digest = outcome.proof_sha256 or file_sha256(outcome.proof)
+                print(
+                    f"       certificate: {outcome.proof} ({size} bytes, sha256 {digest}, "
+                    f"{added} additions, {deleted} deletions)"
+                )
+            print(f"       timing: {outcome.elapsed:.2f}s")
 
         passed = sum(1 for outcome in outcomes if outcome.status == "pass")
         failed = len(outcomes) - passed
@@ -864,7 +1096,13 @@ def main(argv: list[str] | None = None) -> int:
                 "status": outcome.status,
                 "solver_exit": outcome.solver_exit,
                 "certificate": str(outcome.proof) if outcome.proof else None,
+                "certificate_bytes": outcome.proof_bytes,
+                "certificate_sha256": outcome.proof_sha256,
+                "additions": outcome.additions,
                 "deletions": outcome.deletions,
+                "elapsed_seconds": round(outcome.elapsed, 3) if outcome.elapsed is not None else None,
+                "gbd_id": outcome.job.gbd_id,
+                "cache_path": outcome.job.cache_path,
                 "detail": outcome.detail,
             }
             for outcome in outcomes
@@ -873,6 +1111,7 @@ def main(argv: list[str] | None = None) -> int:
             "checker": args.checker,
             "cli": str(cli),
             "matrix": str(args.matrix) if args.matrix else None,
+            "cache": str(cache) if cache is not None else None,
             "instances": instances,
             "passed": passed,
             "failed": failed,

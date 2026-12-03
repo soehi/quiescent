@@ -18,10 +18,15 @@ https://zenodo.org/records/15125952 (`sc02to24.zip` plus a filename/hash index);
 if the site is down, extract the needed files from that archive and place the
 decompressed CNFs at the same paths.
 
+A specific instance can be selected with the repeatable `--gbd-id` option; the
+selection is then combined with `--track`/`--year`/`--limit` (the id filter is
+applied first). Unknown ids are usage errors and exit with code 2.
+
 Usage:
     python scripts/fetch_industrial.py --cache DIR
     python scripts/fetch_industrial.py --cache DIR --verify-only
     python scripts/fetch_industrial.py --verify-only --track main_2024
+    python scripts/fetch_industrial.py --cache DIR --gbd-id ID [--gbd-id ID ...]
     python scripts/fetch_industrial.py --list
 """
 from __future__ import annotations
@@ -153,8 +158,17 @@ def verify_cached(entry: dict, target: Path) -> str | None:
     return None
 
 
-def select(instances: list[dict], tracks: list[str], years: list[int], limit: int | None) -> list[dict]:
+def select(
+    instances: list[dict],
+    tracks: list[str],
+    years: list[int],
+    limit: int | None,
+    gbd_ids: list[str] | None = None,
+) -> list[dict]:
     selected = instances
+    if gbd_ids:
+        wanted_ids = set(gbd_ids)
+        selected = [entry for entry in selected if entry.get("gbd_id") in wanted_ids]
     if tracks:
         wanted = set(tracks)
         selected = [entry for entry in selected if entry.get("track") in wanted]
@@ -184,12 +198,35 @@ def main() -> int:
     mode.add_argument("--list", action="store_true", help="print the manifest as JSON without downloading")
     parser.add_argument("--track", action="append", default=[], help="only consider this track (repeatable)")
     parser.add_argument("--year", action="append", type=int, default=[], help="only consider this year (repeatable)")
+    parser.add_argument(
+        "--gbd-id",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="only consider this benchmark-database id (repeatable)",
+    )
     parser.add_argument("--limit", type=int, default=None, help="only consider the first N selected instances")
     parser.add_argument("--manifest", type=Path, default=MANIFEST, help="manifest path (default: pinned manifest)")
     args = parser.parse_args()
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    instances = select(manifest["instances"], args.track, args.year, args.limit)
+    gbd_ids = list(dict.fromkeys(args.gbd_id))
+    if gbd_ids:
+        known = {entry.get("gbd_id") for entry in manifest["instances"]}
+        unknown = [gbd_id for gbd_id in gbd_ids if gbd_id not in known]
+        if unknown:
+            print(
+                "error: unknown --gbd-id value(s): " + ", ".join(unknown),
+                file=sys.stderr,
+            )
+            return 2
+    instances = select(manifest["instances"], args.track, args.year, args.limit, gbd_ids)
+    if gbd_ids and not instances:
+        print(
+            "error: --gbd-id selection is empty after applying --track/--year/--limit",
+            file=sys.stderr,
+        )
+        return 2
 
     if args.list:
         payload = {

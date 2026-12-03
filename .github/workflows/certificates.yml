@@ -17,7 +17,7 @@ jobs:
   certificates:
     name: Linux / internal + drat-trim
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 180
 
     steps:
       - name: Check out repository
@@ -41,6 +41,16 @@ jobs:
           test -x _build/drat-trim-src/drat-trim
           _build/drat-trim-src/drat-trim 2>&1 | head -n 1 || true
 
+      # The matrix includes three cache-backed industrial instances; download
+      # them (fetch_industrial verifies size and SHA-256 after download).
+      - name: Fetch industrial instances
+        run: |
+          python -I -B scripts/fetch_industrial.py \
+            --cache "$RUNNER_TEMP/qcache" \
+            --gbd-id 50888c8b378ab340bfd136a1bb04a1c2 \
+            --gbd-id 0928111a3d5d5ce05dffb83cb5982eba \
+            --gbd-id 09d7add3bf3b75c5d1023a92e752989a
+
       # Both checkers read the same checked-in matrix.  Entries declare their
       # applicability with the "checkers" field; the script skips the rest.
       - name: Verify UNSAT certificates with internal checker
@@ -48,6 +58,7 @@ jobs:
           python -I -B scripts/verify_certificates.py \
             --checker internal \
             --matrix scripts/cert_matrix.json \
+            --cache "$RUNNER_TEMP/qcache" \
             --workdir _build/certificates/internal-artifacts \
             --keep
 
@@ -57,6 +68,7 @@ jobs:
           python -I -B scripts/verify_certificates.py \
             --checker drat-trim \
             --matrix scripts/cert_matrix.json \
+            --cache "$RUNNER_TEMP/qcache" \
             --workdir _build/certificates/drat-trim-artifacts \
             --keep
 
@@ -78,3 +90,70 @@ jobs:
             echo "missing dratify diagnostic text not found" >&2
             exit 1
           fi
+
+  industrial:
+    name: Linux / industrial UNSAT matrix (119 subset)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up MoonBit
+        uses: hustcer/setup-moonbit@618b32d610fecdbe9069cefcc01b7bcdb03ede29 # v1.26
+        with:
+          version: latest
+
+      - name: Build native release CLI
+        run: moon build --target native --release
+
+      - name: Build pinned drat-trim
+        run: |
+          set -euo pipefail
+          git clone --quiet https://github.com/marijnheule/drat-trim.git _build/drat-trim-src
+          git -C _build/drat-trim-src checkout --detach "$DRAT_TRIM_COMMIT"
+          # glibc with -std=c99 does not declare getc_unlocked; map it to getc.
+          gcc -std=c99 -O2 -Dgetc_unlocked=getc -o _build/drat-trim-src/drat-trim _build/drat-trim-src/drat-trim.c
+          test -x _build/drat-trim-src/drat-trim
+          _build/drat-trim-src/drat-trim 2>&1 | head -n 1 || true
+
+      - name: Fetch the three industrial UNSAT instances
+        run: |
+          python -I -B scripts/fetch_industrial.py \
+            --cache "$RUNNER_TEMP/qcache" \
+            --gbd-id 50888c8b378ab340bfd136a1bb04a1c2 \
+            --gbd-id 0928111a3d5d5ce05dffb83cb5982eba \
+            --gbd-id 09d7add3bf3b75c5d1023a92e752989a
+
+      - name: Verify cached instance hashes
+        run: |
+          python -I -B scripts/fetch_industrial.py \
+            --cache "$RUNNER_TEMP/qcache" \
+            --verify-only \
+            --gbd-id 50888c8b378ab340bfd136a1bb04a1c2 \
+            --gbd-id 0928111a3d5d5ce05dffb83cb5982eba \
+            --gbd-id 09d7add3bf3b75c5d1023a92e752989a
+
+      - name: Verify industrial certificates with internal checker
+        run: |
+          python -I -B scripts/verify_certificates.py \
+            --checker internal \
+            --matrix scripts/cert_matrix.json \
+            --cache "$RUNNER_TEMP/qcache" \
+            --budget 100000 \
+            --timeout 300 \
+            --workdir _build/certificates/industrial-internal \
+            --keep
+
+      - name: Verify industrial certificates with drat-trim
+        run: |
+          export PATH="$PWD/_build/drat-trim-src:$PATH"
+          python -I -B scripts/verify_certificates.py \
+            --checker drat-trim \
+            --matrix scripts/cert_matrix.json \
+            --cache "$RUNNER_TEMP/qcache" \
+            --budget 100000 \
+            --timeout 300 \
+            --workdir _build/certificates/industrial-drat-trim \
+            --keep

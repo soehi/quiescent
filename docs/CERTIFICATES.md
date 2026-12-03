@@ -9,7 +9,8 @@
 - 退出码 `10`（SAT）不要求证书；退出码 `1`（UNKNOWN，含预算/墙钟耗尽）和退出码 `0` 一律不产生有效证书。
 - 任一证书被拒绝、求解器退出码与预期不符（含未预期的 UNKNOWN/超时）、出现未预期证书、或检查器接受伪造证书，脚本以 `1` 退出。
 - 外部检查器可执行文件缺失时，脚本以 `2` 退出并打印明确原因。
-- CI 在 Linux 上构建固定 commit 的 `drat-trim`。internal 与 drat-trim 都直接读取仓库内的 `scripts/cert_matrix.json`，按每个用例的 `checkers` 字段过滤：internal 覆盖全部 9 个用例（4 个正向 + 5 个负向），drat-trim 覆盖 4 个正向用例（`examples/formula.cnf`、PHP(7,6)、PHP(8,7)+单元子句变体、PHP(8,7) `max_learnts=100`）。负向用例包括 `--bounded-preprocess` 拒绝、`--budget 0`/`--timeout-ms 0` UNKNOWN、SAT 无证书、伪造/截断证书拒绝。
+- CI 在 Linux 上构建固定 commit 的 `drat-trim`。internal 与 drat-trim 都直接读取仓库内的 `scripts/cert_matrix.json`，按每个用例的 `checkers` 字段过滤：internal 覆盖全部 12 个用例（7 个正向 + 5 个负向），drat-trim 覆盖 7 个正向用例（`examples/formula.cnf`、PHP(7,6)、PHP(8,7)+单元子句变体、PHP(8,7) `max_learnts=100`，以及 119 工业报告中的 3 个 UNSAT 实例）。负向用例包括 `--bounded-preprocess` 拒绝、`--budget 0`/`--timeout-ms 0` UNKNOWN、SAT 无证书、伪造/截断证书拒绝。
+- 3 个工业实例来自 `scripts/sat_competition_manifest.json`，由 `scripts/fetch_industrial.py` 下载到仓库外缓存；矩阵记录 `gbd_id`、`cache_path`、`sha256`、`bytes`，求解前强制校验，缺失或哈希不符时脚本以 `2` 退出，不跳过、不计通过。
 
 ## 2. 证书格式
 
@@ -52,13 +53,14 @@ python -I -B scripts/verify_certificates.py \
 | `--checker internal\|dratify\|drat-trim` | 检查器，默认 `internal` |
 | `--instance CNF` | 可重复；与 `--matrix` 可叠加 |
 | `--matrix JSON` | 批量用例、检查器适用性与预期结果；按当前 `--checker` 过滤 |
+| `--cache DIR` | 工业实例缓存目录；默认按 `scripts/fetch_industrial.py` 的 `default_cache()`（Windows 为 `%LOCALAPPDATA%/quiescent-sat-competition`，其他平台为 `~/.cache/quiescent-sat-competition`，可用 `QUIESCENT_INDUSTRIAL_CACHE` 覆盖）。仅对声明了 `cache_path` 的矩阵条目生效 |
 | `--cli PATH` | 覆盖 native release CLI |
 | `--budget N` | 传给 `solve --budget`，默认 `100000` |
 | `--timeout SECONDS` | 每个实例的求解墙钟上限；同时传给 `--timeout-ms` 并作为子进程兜底超时 |
 | `--workdir DIR` | 证书、求解器输出、检查器日志与 `summary.json` 的目录 |
 | `--keep` | 保留 `--workdir` 中的产物；否则临时目录在结束时删除 |
 
-脚本退出码：`0` 全部适用用例通过（含负向用例观察到预期拒绝）；`1` 证书失败、退出码与预期不符、出现未预期证书、或检查器接受伪造证书；`2` 参数错误、CLI 缺失、外部检查器缺失。
+脚本退出码：`0` 全部适用用例通过（含负向用例观察到预期拒绝）；`1` 证书失败、退出码与预期不符、出现未预期证书、或检查器接受伪造证书；`2` 参数错误、CLI 缺失、外部检查器缺失、缓存文件缺失/字节数或 SHA-256 不符。
 
 ### 3.3 matrix 格式
 
@@ -92,6 +94,18 @@ python -I -B scripts/verify_certificates.py \
       "path": "examples/bench/php_7_6.cnf",
       "forged": "truncate",
       "checkers": ["internal"]
+    },
+    {
+      "name": "Steiner-9-5-bce",
+      "gbd_id": "0928111a3d5d5ce05dffb83cb5982eba",
+      "path": "0928111a3d5d5ce05dffb83cb5982eba/Steiner-9-5-bce.cnf",
+      "cache_path": "0928111a3d5d5ce05dffb83cb5982eba/Steiner-9-5-bce.cnf",
+      "sha256": "0564cd40f58005bdce1d48151f123cc83466c073663b55632904ed492af2b005",
+      "bytes": 578,
+      "expected": "unsat",
+      "budget": 100000,
+      "timeout": 300,
+      "checkers": ["internal", "drat-trim"]
     }
   ]
 }
@@ -110,6 +124,7 @@ python -I -B scripts/verify_certificates.py \
 - `extra_args`：字符串列表，追加到求解命令；与上列专用字段等价，可用于传入其他 CLI 选项。
 - `forged`：`truncate` 或 `corrupt`。脚本先对 `path` 实例生成有效证书，再在 `--workdir` 内删除最终空子句或把其替换为非空子句，要求 internal 检查器拒绝。该用例只允许 `checkers: ["internal"]`，伪造证书只在临时/证据目录生成，不提交进仓库。
 - `require_deletions`：为 `true` 时要求证书至少包含一行 `d ... 0`；否则该用例失败。
+- `gbd_id`、`cache_path`、`sha256`、`bytes`：缓存实例。`cache_path` 相对 `--cache`（默认 `fetch_industrial.default_cache()`）；脚本在启动求解前校验文件存在、字节数与 SHA-256，任一不符就以 `2` 退出。`gbd_id` 必须与 `scripts/sat_competition_manifest.json` 一致。缓存条目必须同时提供 `gbd_id`、`sha256`、`bytes`，且不能与 `certificate`/`unit_clause` 组合。
 
 负向语义：只有观察到预期的 CLI 拒绝/UNKNOWN（退出码与 `expected_exit` 匹配）**且**没有完整证书时才记为 PASS。退出码不符、负向用例意外产生以空子句结尾的证书、或 internal 检查器接受 `forged` 证书，都会让整次运行以 `1` 退出。
 
@@ -188,12 +203,95 @@ python -I -B scripts/verify_certificates.py \
 - 删除行是可选的：即使 DRUP 路径不输出删除行，后续学习子句仍基于缩小后的内部子句集推导，证书保持合法；当前实现按 `reduce_learnts` 的相同口径输出 `d ... 0` 行，便于与内部状态对齐。
 - 默认关闭；关闭时不改变任何既有证明行。验证命令与普通 `--drup` 相同，例如 `python -I -B scripts/check_drup.py examples/bench/industrial/php/php_8_7.cnf <proof>`（本仓库实测 8497 additions / 7717 deletions 通过）。
 
+### 3.7 工业 UNSAT 实例（119 报告子集）
+
+`docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md` 的 119 个实例中有 3 个 UNSAT 结论。它们全部纳入矩阵：
+
+| 用例名 | gbd_id | 字节数 | SHA-256 |
+| --- | --- | ---: | --- |
+| `hwmcc10-timeframe-expansion-k45-bc57sensorsp1-tseitin` | `50888c8b378ab340bfd136a1bb04a1c2` | 2945508 | `f70b1ac0fcbb5373ffc4fa5d8e8ed2019fc0c37c7a3eebc10162213c1410a26f` |
+| `Steiner-9-5-bce` | `0928111a3d5d5ce05dffb83cb5982eba` | 578 | `0564cd40f58005bdce1d48151f123cc83466c073663b55632904ed492af2b005` |
+| `Break_unsat_04_03.xml` | `09d7add3bf3b75c5d1023a92e752989a` | 11926 | `aed7edcd62b4d925b1f84c3cbe025a079ff7713eea1cc8c4fdce78ed519cd3f1` |
+
+缓存前提：CNF 位于仓库外，`url` 与压缩包 SHA-256 见 `scripts/sat_competition_manifest.json`。下载并验证：
+
+```bash
+python -I -B scripts/fetch_industrial.py \
+  --cache "$HOME/.cache/quiescent-sat-competition" \
+  --gbd-id 50888c8b378ab340bfd136a1bb04a1c2 \
+  --gbd-id 0928111a3d5d5ce05dffb83cb5982eba \
+  --gbd-id 09d7add3bf3b75c5d1023a92e752989a
+
+python -I -B scripts/fetch_industrial.py \
+  --cache "$HOME/.cache/quiescent-sat-competition" \
+  --verify-only \
+  --gbd-id 50888c8b378ab340bfd136a1bb04a1c2 \
+  --gbd-id 0928111a3d5d5ce05dffb83cb5982eba \
+  --gbd-id 09d7add3bf3b75c5d1023a92e752989a
+```
+
+`--gbd-id` 可重复，先按 id 过滤，再应用 `--track`/`--year`/`--limit`；不提供 `--gbd-id` 时行为与旧版完全一致。未知 id 或过滤后为空时以 `2` 退出。`--cache` 在 Windows 默认是 `%LOCALAPPDATA%\quiescent-sat-competition`，其他平台是 `~/.cache/quiescent-sat-competition`，也可用 `QUIESCENT_INDUSTRIAL_CACHE` 覆盖；上面的 `$HOME` 示例适用于 POSIX。
+
+在候选 CLI（`v0.9.0-rc1` / `d533c48`）上复现整张矩阵：
+
+```bash
+python -I -B scripts/verify_certificates.py \
+  --matrix scripts/cert_matrix.json \
+  --checker internal \
+  --budget 100000 --timeout 300 \
+  --cli _build/graph-evidence/PERF-08/rc1/_build/native/release/build/cmd/main/main.exe
+
+python -I -B scripts/verify_certificates.py \
+  --matrix scripts/cert_matrix.json \
+  --checker drat-trim \
+  --budget 100000 --timeout 300 \
+  --cli _build/graph-evidence/PERF-08/rc1/_build/native/release/build/cmd/main/main.exe
+```
+
+drat-trim 用固定 commit 构建（Windows/MSYS2 需要 `-Dgetc_unlocked=getc`）：
+
+```bash
+git clone https://github.com/marijnheule/drat-trim.git
+git -C drat-trim checkout --detach 2e3b2dc0ecf938addbd779d42877b6ed69d9a985
+gcc -std=c99 -O2 -Dgetc_unlocked=getc -o drat-trim/drat-trim drat-trim/drat-trim.c
+export PATH="$PWD/drat-trim:$PATH"
+```
+
+负向校验（必须退出 `2`，而不是跳过或通过）：
+
+```bash
+mkdir -p /tmp/empty-qcache
+python -I -B scripts/verify_certificates.py \
+  --matrix scripts/cert_matrix.json --cache /tmp/empty-qcache \
+  --checker internal --budget 100000 --timeout 300 --cli <CLI>
+# ERROR: cache verification failed ...: missing ...
+# exit 2
+```
+
+把缓存中的任一文件改动 1 字节后重复上述命令，应报 `sha256 mismatch` 并退出 `2`；只改字节数则报 `size mismatch`。三种情况都不会启动求解器。
+
+2026-12-03 本地候选 CLI（`quiescent 0.9.0-rc1`，提交 `d533c48`）对 3 个实例的证书统计（internal 路径，`budget=100000`、`timeout=300`）：
+
+| 用例 | 证书字节 | SHA-256 | additions | deletions | 求解+校验耗时 |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `hwmcc10-timeframe-expansion-k45-bc57sensorsp1-tseitin` | 268253 | `ce0884ac1b8278a4be5b17c18cc9302803872b1217974eb92934d702f37ebe20` | 954 | 221 | 2362.46s |
+| `Steiner-9-5-bce` | 302 | `66e9e2481cd59e2b1621fee6baf8a7c5a1ad59b9096c969270bc11d6b4a9dc80` | 33 | 0 | 0.14s |
+| `Break_unsat_04_03.xml` | 15215 | `dc2714732721f5ea057e14a1ee0db00e7de115d3ffe32cc3a6be7ba29f95944a` | 436 | 0 | 0.67s |
+
+drat-trim 对同一批证书独立复核为 `s VERIFIED`（hwmcc 校验 0.285s）。纯 Python 的 internal 检查器在 hwmcc 上耗时约 39 分钟，因此 CI 作业超时设为 180 分钟（本地 39 分钟的 4.6 倍余量，覆盖较慢 runner）；这只是检查器性能，不是求解超时（求解在 5 秒配置下已返回 UNSAT）。
+
+2026-12-03 负向实测（候选 CLI + 默认缓存副本）：
+
+- 空缓存目录：退出 `2`，逐条列出 3 个 `missing` 路径（`negative/empty-cache.log`）。
+- 翻转 `Steiner-9-5-bce.cnf` 首字节（字节数不变）：退出 `2`，报 `sha256 mismatch ... expected 0564cd... got d8dd90...`（`negative/bad-hash.log`）。
+- 给 `Break_unsat_04_03.xml.cnf` 追加 2 字节：退出 `2`，报 `size mismatch ... expected 11926, got 11928`（`negative/bad-size.log`）。
+
 ## 4. 检查器版本与本地验证状态
 
 | 检查器 | 版本/标识 | 状态 |
 | --- | --- | --- |
-| `scripts/check_drup.py` | 仓库 `0.5.0` 工作树 | 已验证：`examples/formula.cnf`、PHP(7,6)、PHP(8,7)、PHP(8,7)+单元变体、PHP(8,7) `max_learnts=100`（14909 additions / 14808 deletions）均通过 |
-| `drat-trim` | commit `2e3b2dc0ecf938addbd779d42877b6ed69d9a985`（2024-11-25） | 本地已验证（2026-12-02）：以 GCC 15.2.0 从该 commit 的 `drat-trim.c` 构建，`scripts/cert_matrix.json` 的 4 个正向用例（`examples/formula.cnf`、PHP(7,6)、PHP(8,7)+单元变体、PHP(8,7) `max_learnts=100`）均输出 `s VERIFIED`，证据 `_build/graph-evidence/TRUST-02/drat-trim-matrix.log`。Windows/MSYS2 本地构建需 `-Dgetc_unlocked=getc`，Linux CI 使用上游 Makefile。GitHub Actions 尚未实际运行，CI 状态为未验证 |
+| `scripts/check_drup.py` | 仓库 `0.9.0-rc1` 工作树（`0.5.0` 起未改） | 本地已验证（2026-12-03，候选 CLI `d533c48`）：矩阵 12/12 PASS（7 正向 + 5 负向）。正向中包含 hwmcc10 工业实例（954 additions / 221 deletions，单例检查 2362.46s）、Steiner（33 / 0，0.14s）、Break（436 / 0，0.67s）；原有 PHP(7,6) 641/0、PHP(8,7)+单元 8497/7700、PHP(8,7) `max_learnts=100` 14909/14808。证据 `_build/graph-evidence/TRUST-03/internal-acceptance.log`。|
+| `drat-trim` | commit `2e3b2dc0ecf938addbd779d42877b6ed69d9a985`（2024-11-25） | 本地已验证（2026-12-03，GCC 15.2.0，Windows/MSYS2，构建参数 `-std=c99 -O2 -Dgetc_unlocked=getc`）：`scripts/cert_matrix.json` 的 7 个正向用例（原有 4 个 PHP/formula 用例 + 3 个工业实例）全部 `s VERIFIED`，退出码 `0`；证据 `_build/graph-evidence/TRUST-03/drat-trim-acceptance.log`。工业实例耗时（含求解与校验）：hwmcc 6.06s、Steiner 0.10s、Break 0.11s。GitHub Actions 尚未实际运行，CI 状态为未验证 |
 | `dratify` | PyPI `0.1.11`（Apache-2.0） | 未验证：本地未安装，也没有 `dratify` 可执行文件；已验证“缺失时退出 2 且提示清晰”。仓库既有 `ci.yml` 通过其 Python API 验证 PHP(7,6)，与本脚本的 `--checker dratify` 路径不同 |
 
 `drat-trim` 的 commit 由以下命令取得并写死在工作流：
@@ -215,10 +313,13 @@ git ls-remote https://github.com/marijnheule/drat-trim.git HEAD
 步骤：
 
 1. `moon build --target native --release`。
-2. `git clone` drat-trim，`git checkout --detach "$DRAT_TRIM_COMMIT"`，`make drat-trim`，并确认产物可执行。
-3. internal 检查器读取 `scripts/cert_matrix.json`，运行全部 9 个用例（4 个正向 + 5 个负向）。
-4. drat-trim 读取同一 `scripts/cert_matrix.json`，按 `checkers` 过滤后运行 4 个正向用例。
-5. 验证 `--checker dratify` 在可执行文件缺失时退出 `2` 且提示包含 `checker 'dratify' executable not found on PATH`。
+2. `git clone` drat-trim，`git checkout --detach "$DRAT_TRIM_COMMIT"`，`gcc -std=c99 -O2 -Dgetc_unlocked=getc` 构建，并确认产物可执行。
+3. `scripts/fetch_industrial.py --cache "$RUNNER_TEMP/qcache" --gbd-id ...` 下载 3 个工业实例（下载后脚本复核字节数与 SHA-256）。
+4. internal 检查器读取 `scripts/cert_matrix.json`，运行全部 12 个用例（7 个正向 + 5 个负向）。
+5. drat-trim 读取同一 `scripts/cert_matrix.json`，按 `checkers` 过滤后运行 7 个正向用例。
+6. 验证 `--checker dratify` 在可执行文件缺失时退出 `2` 且提示包含 `checker 'dratify' executable not found on PATH`。
+
+`industrial` 作业单独执行同样的工业缓存下载、`--verify-only` 哈希复核，以及 internal/drat-trim 两次完整矩阵验证；两个 checker 步骤均无 `continue-on-error`，任一失败即作业失败。两个作业的 `timeout-minutes` 均为 180，因为纯 Python internal 检查器在 hwmcc 单例上本地耗时约 39 分钟；drat-trim 一侧只需数秒。
 
 | 用例 | internal | drat-trim |
 | --- | --- | --- |
@@ -231,8 +332,11 @@ git ls-remote https://github.com/marijnheule/drat-trim.git HEAD
 | `--timeout-ms 0` UNKNOWN（退出 1，无证书） | 是 | 否（仅 internal） |
 | SAT 实例不产证书 | 是 | 否（仅 internal） |
 | 伪造/截断证书被 internal 拒绝 | 是 | 否（仅 internal） |
+| `hwmcc10-timeframe-expansion-k45-bc57sensorsp1-tseitin`（缓存） | 是 | 是 |
+| `Steiner-9-5-bce`（缓存） | 是 | 是 |
+| `Break_unsat_04_03.xml`（缓存） | 是 | 是 |
 
-预算与墙钟由矩阵逐用例提供（正向 PHP 用例为 `budget=1000000`、`timeout=120`），不再由工作流统一传参。工作流 YAML 已用 PyYAML 本地解析；GitHub Actions 本身在本节点未实际执行，状态为未验证。同一矩阵的本地结果是 internal 9/9 PASS、drat-trim 4/4 PASS。
+预算与墙钟由矩阵逐用例提供（正向 PHP 用例为 `budget=1000000`、`timeout=120`；3 个工业实例为 `budget=100000`、`timeout=300`）。工作流 YAML 已用 PyYAML 本地解析；GitHub Actions 本身在本节点未实际执行，状态为未验证。本地候选 CLI 上的矩阵结果为 internal 12/12 PASS、drat-trim 7/7 PASS（见 4 节与 `_build/graph-evidence/TRUST-03/`）。
 
 ## 6. 不产生证书的边界
 
@@ -250,11 +354,12 @@ git ls-remote https://github.com/marijnheule/drat-trim.git HEAD
 
 ## 7. 回滚
 
-本节点涉及四个文件，不改运行时、不改版本：
+本节点涉及五个文件，不改运行时、不改版本：
 
-- `scripts/cert_matrix.json`（新增）
+- `scripts/cert_matrix.json`
 - `scripts/verify_certificates.py`
+- `scripts/fetch_industrial.py`
 - `.github/workflows/certificates.yml`
 - `docs/CERTIFICATES.md`
 
-回滚即删除 `scripts/cert_matrix.json`，并把另外三个文件还原到上一提交；CI 中如需停用，可单独移除 `certificates.yml`，不影响既有 `ci.yml`。
+回滚时删除矩阵中的 3 条工业条目、还原 `verify_certificates.py`/`fetch_industrial.py`/工作流/本文档到上一提交即可；工业缓存位于仓库外，不会被 Git 跟踪。CI 中如需停用整个证书工作流，移除 `certificates.yml` 即可，不影响既有 `ci.yml`。

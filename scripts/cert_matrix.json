@@ -68,6 +68,42 @@
       "budget": 1000000,
       "timeout": 120,
       "checkers": ["internal"]
+    },
+    {
+      "name": "hwmcc10-timeframe-expansion-k45-bc57sensorsp1-tseitin",
+      "gbd_id": "50888c8b378ab340bfd136a1bb04a1c2",
+      "path": "50888c8b378ab340bfd136a1bb04a1c2/hwmcc10-timeframe-expansion-k45-bc57sensorsp1-tseitin.cnf",
+      "cache_path": "50888c8b378ab340bfd136a1bb04a1c2/hwmcc10-timeframe-expansion-k45-bc57sensorsp1-tseitin.cnf",
+      "sha256": "f70b1ac0fcbb5373ffc4fa5d8e8ed2019fc0c37c7a3eebc10162213c1410a26f",
+      "bytes": 2945508,
+      "expected": "unsat",
+      "budget": 100000,
+      "timeout": 300,
+      "checkers": ["internal", "drat-trim"]
+    },
+    {
+      "name": "Steiner-9-5-bce",
+      "gbd_id": "0928111a3d5d5ce05dffb83cb5982eba",
+      "path": "0928111a3d5d5ce05dffb83cb5982eba/Steiner-9-5-bce.cnf",
+      "cache_path": "0928111a3d5d5ce05dffb83cb5982eba/Steiner-9-5-bce.cnf",
+      "sha256": "0564cd40f58005bdce1d48151f123cc83466c073663b55632904ed492af2b005",
+      "bytes": 578,
+      "expected": "unsat",
+      "budget": 100000,
+      "timeout": 300,
+      "checkers": ["internal", "drat-trim"]
+    },
+    {
+      "name": "Break_unsat_04_03.xml",
+      "gbd_id": "09d7add3bf3b75c5d1023a92e752989a",
+      "path": "09d7add3bf3b75c5d1023a92e752989a/Break_unsat_04_03.xml.cnf",
+      "cache_path": "09d7add3bf3b75c5d1023a92e752989a/Break_unsat_04_03.xml.cnf",
+      "sha256": "aed7edcd62b4d925b1f84c3cbe025a079ff7713eea1cc8c4fdce78ed519cd3f1",
+      "bytes": 11926,
+      "expected": "unsat",
+      "budget": 100000,
+      "timeout": 300,
+      "checkers": ["internal", "drat-trim"]
     }
   ]
 }
