@@ -89,6 +89,26 @@ CLI 的通用 `catch` 分支把错误格式化为 `quiescent: error: Failure: <�
 - 只有退出码 `20` 且外部检查器通过时，`--drup` 输出才是完整 UNSAT 证书。
 - 帮助/版本/编码失败（例如缺少参数）仍走 `ParseError` / `Failure`，退出 `2`。
 
+### 3.1 包装器退出码（进程级硬边界）
+
+[scripts/run_with_limits.py](../scripts/run_with_limits.py) 是 CLI 外部的 supervisor，用 Job Object（Windows）或 `setsid` + `RLIMIT_AS` + `killpg`（POSIX）强制约束整棵进程树。它的退出码与求解器契约分开解释：
+
+| 退出码 | 来源 | `--json` status | 含义 | 调用方处理 |
+| --- | --- | --- | --- | --- |
+| `124` | 包装器 | `timeout` | 墙钟上限触发，整棵树被 `TerminateJobObject` / `SIGKILL` 强杀 | 不是 `Unknown`，不是 `Unsat`；调大 `--timeout-ms`、拆分任务或降低输入规模后重跑 |
+| `137` | 包装器 | `memory` | 内存硬上限触发（Windows `PeakJobMemoryUsed`+退出码分类；POSIX `ru_maxrss`/`VmPeak` 分类） | 不是求解结论；调大 `--max-rss-kb` 或降低输入规模后重跑 |
+| `2` | 包装器 | `error` | 包装器参数非法、子命令缺失、环境/启动失败 | 修正包装器调用或运行环境；不要当作求解失败重试 |
+| `0/1/2/10/20` | 子进程 | `ok` | 限制未触发，退出码原样透传，按第 3 节解释 | 按求解器契约处理；例如 `1` 且输出 `UNKNOWN` 才是协作式超时 |
+
+要点：
+
+- 包装器的 `124/137` 表示“外部限制打断了执行”，**不是** `Unknown` 求解结论，也**不是** `Unsat`。不要把 `124` 映射为 `1`，不要把 `137` 映射为 `20`。
+- 只有求解器自己的 `--timeout-ms` 到期才产生 `Unknown("墙钟截止时间 ... 已用完")` 并退出 `1`；包装器的 `--timeout-ms` 到点直接杀树，退出 `124`。
+- 包装器 `2` 与子进程 `2` 都可能出现：前者 `status=error` 且 `peak_rss_kb=null`（参数解析失败时 `--json` 同样输出单个 error 对象），后者 `status=ok` 且子进程已按 CLI 契约打印 `quiescent: error: ...`。
+- `--json` 下 stdout 只有一个包装器 JSON 对象，子进程输出在 stderr。判定限制是否触发看 `status`，不要只看退出码数值：子进程自己也可能以 `137`（被外部信号杀）或 `124` 退出。
+- Windows 同时设置 `ProcessMemoryLimit`（每进程）与 `JobMemoryLimit`（作业聚合），`--max-rss-kb` 约束整棵进程树的聚合提交内存。超限通常表现为分配失败而非进程被杀；包装器在“子进程非零退出 + 作业峰值达到上限约 95%”或命中内存类 NTSTATUS 时判为 `memory`；已完成的 SAT/UNSAT（退出码 `10/20`）不会被该启发式覆盖。若第一次就申请远超上限的整块内存且峰值未接近上限，可能透传子进程自己的失败码（`status=ok`）；反之，峰值接近上限时的其他非零退出也可能被归为 `memory`。POSIX 的 `RLIMIT_AS` 是每进程上限，不约束整树聚合内存。这两类边界应结合子进程 stderr 判断，不应改写成求解结论。
+- POSIX 分支按源码实现并审查，未在本次 Windows 本机实测；`RLIMIT_AS` 限制虚拟地址空间，与 Windows 的提交内存口径不同。
+
 ## 4. 触发点与调用方动作
 
 | 场景 | 库层表现 | CLI 表现（实测） | 调用方动作 |
