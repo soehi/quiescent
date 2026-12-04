@@ -626,3 +626,27 @@ python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/fu
 ```
 
 后续若要继续收敛差距，需要算法级改动（例如 chronological backtracking、更强的 proof-safe 预处理，或重启与学习库的联合策略），并重新在 119 上判定；不在本轮范围内。
+
+## 14. PERF-09 watch 表直接索引优化
+
+日期：2026-12-04。改动仅 `src/solver.mbt`：`SearchState.watches` 从 `HashMap[Int32, Array[Int32]]` 改为按 `lit_code = variable*2 + negated` 直接索引的 `WatchTable`（`Array[Array[Int32]?]`，空槽为 `None`，按需扩容）。watch 列表内部顺序、子句下标、trail 与传播顺序保持不变，因此 result、model、全部 stats、UNKNOWN reason 与 DRUP 输出逐字节一致；默认 A/B 6/6、158 项测试、`php_8_7` 默认与 inprocessing 证书 SHA 均与优化前相同。
+
+固定冲突预算吞吐（同机、2 次取中位数，`time.perf_counter` 包裹进程）：
+
+| 实例 | budget | 冲突 | 优化前 wall | 优化后 wall | 变化 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| php_8_7 | 100000 | 8497 | 200.0 ms | 191.5 ms | −4.3% |
+| 20180321…1120.cnf | 50000 | 50001 | 2089.0 ms | 1978.4 ms | −5.3% |
+| 9dlx…sat04-717.cnf | 30000 | 30001 | 20658.0 ms | 19288.3 ms | −6.6% |
+
+新旧二进制交替复测同样为 −4.0% 到 −6.8%，冲突数三轮完全一致。
+
+全量 119（100k/5s）仍为 22 solved（19 SAT / 3 UNSAT / 96 UNKNOWN / 1 watchdog），无新增判定、无已解退化；PAR-2 本次测得 976.93s。基线 980.13s 来自不同时间的运行，机器负载不同，**不能**把这 0.33% 当作优化收益；已解实例的墙钟差异同样受运行时段影响，文档只把固定预算对比作为吞吐证据。
+
+已知边界：`for_each` 目前线性扫描 `2*max_var+2` 个槽位；最大变量实例（301759）与 9dlx 系列未出现 solved 回归，但极端稀疏公式可改用“仅遍历非空 key”的列表进一步降低精简扫描成本。白盒测试仍传入 `HashMap`，因此保留一个仅测试使用的 `WatchStore` 实现；生产热路径只实例化为 `WatchTable`。
+
+复现：
+
+```bash
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json   --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5   --repetitions 1 --skip-minisat   --json _build/graph-evidence/PERF-09/full-watchtable.json
+```

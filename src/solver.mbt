@@ -67,18 +67,159 @@ fn normalize_clauses(input : Array[Clause]) -> (Array[Clause], Int32) raise {
 }
 
 ///|
-/// key 是使被监视文字变 false 的 true code，即被监视文字取反后的 code。
-fn add_watch(
-  watches : @hashmap.HashMap[Int32, Array[Int32]],
-  lit : Literal,
-  clause_index : Int32,
-) -> Unit {
-  watches.get_or_init(lit_code(lit), fn() { [] }).push(clause_index)
+/// 以文字 code（`variable * 2 + negated`）直接索引的 watch 表。
+///
+/// 槽位 `code` 保存“把该文字置真会触发处理”的子句下标列表，语义与原先以
+/// code 为键的哈希表完全一致；空槽为 `None`，避免为未使用的文字分配列表。
+/// 每个列表内部的插入顺序保持不变，跨槽位的遍历顺序不影响任何判定。
+priv struct WatchTable {
+  mut items : Array[Array[Int32]?]
 }
 
 ///|
-fn propagate(
-  watches : @hashmap.HashMap[Int32, Array[Int32]],
+fn WatchTable::new(max_var : Int32) -> WatchTable {
+  let items : Array[Array[Int32]?] = Array::make(2 * max_var + 2, None)
+  { items, }
+}
+
+///|
+/// 扩容到至少容纳 `max_var` 对应的最大 code（`2 * max_var + 1`），
+/// 已存在的列表原样保留。
+fn WatchTable::grow(self : WatchTable, max_var : Int32) -> Unit {
+  let needed = 2 * max_var + 2
+  if needed > self.items.length() {
+    let old = self.items
+    let next : Array[Array[Int32]?] = Array::make(needed, None)
+    let mut i = 0
+    while i < old.length() {
+      next[i] = old[i]
+      i += 1
+    }
+    self.items = next
+  }
+}
+
+///|
+/// 按文字 code 直接取列表；越界或空槽返回 `None`。
+fn WatchTable::get(self : WatchTable, code : Int32) -> Array[Int32]? {
+  if code >= 0 && code < self.items.length() {
+    self.items[code]
+  } else {
+    None
+  }
+}
+
+///|
+/// 把子句下标追加到该文字 code 的 watch 列表；列表按需创建。
+fn WatchTable::push_code(
+  self : WatchTable,
+  code : Int32,
+  clause_index : Int32,
+) -> Unit {
+  if code >= self.items.length() {
+    self.grow(code / 2)
+  }
+  match self.items[code] {
+    Some(list) => list.push(clause_index)
+    None => {
+      let list : Array[Int32] = [clause_index]
+      self.items[code] = Some(list)
+    }
+  }
+}
+
+///|
+/// 把子句下标追加到该文字的 watch 列表；列表按需创建。
+fn WatchTable::add(
+  self : WatchTable,
+  lit : Literal,
+  clause_index : Int32,
+) -> Unit {
+  self.push_code(lit_code(lit), clause_index)
+}
+
+///|
+/// 遍历全部非空 watch 列表；跳过空槽，列表内部顺序不变。
+fn WatchTable::for_each(self : WatchTable, f : (Array[Int32]) -> Unit) -> Unit {
+  let mut i = 0
+  while i < self.items.length() {
+    match self.items[i] {
+      Some(list) => f(list)
+      None => ()
+    }
+    i += 1
+  }
+}
+
+///|
+/// 内核函数对 watch 容器的最小抽象。
+///
+/// 默认求解路径只实例化为按 code 直接索引的 `WatchTable`；白盒测试仍可传入
+/// 原先的 `HashMap` 版本，两种实现语义一致，泛型实例化后热路径不经过哈希。
+priv trait WatchStore {
+  fn watch_add(self : Self, lit : Literal, clause_index : Int32) -> Unit
+  fn watch_get(self : Self, code : Int32) -> Array[Int32]?
+  fn watch_for_each(self : Self, f : (Array[Int32]) -> Unit) -> Unit
+}
+
+///|
+impl WatchStore for WatchTable with fn watch_add(self, lit, clause_index) {
+  self.add(lit, clause_index)
+}
+
+///|
+impl WatchStore for WatchTable with fn watch_get(self, code) {
+  self.get(code)
+}
+
+///|
+impl WatchStore for WatchTable with fn watch_for_each(self, f) {
+  self.for_each(f)
+}
+
+///|
+#warnings("-unused_value")
+impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_add(
+  self,
+  lit,
+  clause_index,
+) {
+  self.get_or_init(lit_code(lit), fn() { [] }).push(clause_index)
+}
+
+///|
+#warnings("-unused_value")
+impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_get(
+  self,
+  code,
+) {
+  self.get(code)
+}
+
+///|
+#warnings("-unused_value")
+impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_for_each(
+  self,
+  f,
+) {
+  for list in self.values() {
+    f(list)
+  }
+}
+
+///|
+/// key 是使被监视文字变 false 的 true code，即被监视文字取反后的 code。
+fn[T : WatchStore] add_watch(
+  watches : T,
+  lit : Literal,
+  clause_index : Int32,
+) -> Unit {
+  watches.watch_add(lit, clause_index)
+}
+
+///|
+fn[T : WatchStore] propagate(
+  watches : T,
   clauses : Array[Clause],
   assign : Array[Int32],
   levels : Array[Int32],
@@ -90,7 +231,7 @@ fn propagate(
   while qhead.val < trail.length() {
     let code = trail[qhead.val]
     qhead.val += 1
-    guard watches.get(code) is Some(list) else { continue }
+    guard watches.watch_get(code) is Some(list) else { continue }
     let mut read = 0
     let mut write = 0
     while read < list.length() {
@@ -646,10 +787,10 @@ fn minimize_learnt(
 /// 第一轮沿用 LBD > 4 的长句删除策略；若给定非负 `limit`，第二轮按 LBD 从高到低
 /// 继续删除可删子句直到存活条数不超过上限。单元、二值、原始子句、仍被原因链
 /// 引用的 locked 子句与 `protect` 指定的刚学到的子句始终保留。
-fn reduce_learnts(
+fn[T : WatchStore] reduce_learnts(
   clauses : Array[Clause],
   lbds : Array[Int32],
-  watches : @hashmap.HashMap[Int32, Array[Int32]],
+  watches : T,
   reasons : Array[Int32],
   first_learnt : Int32,
   protect : Int32,
@@ -716,7 +857,7 @@ fn reduce_learnts(
   if kept == old_count {
     return 0
   }
-  for list in watches.values() {
+  watches.watch_for_each(fn(list) {
     let mut write = 0
     for ci in list {
       let next = if ci < first_learnt { ci } else { remap[ci - first_learnt] }
@@ -730,7 +871,7 @@ fn reduce_learnts(
     if write < old_length / 2 {
       list.shrink_to_fit()
     }
-  }
+  })
   for i, reason in reasons {
     if reason >= first_learnt {
       reasons[i] = remap[reason - first_learnt]
@@ -757,10 +898,10 @@ fn reduce_learnts(
 /// 原因链语义。删除时按 `reduce_learnts` 的相同口径发出删除行（`NoProof` /
 /// `Trace` 不产生行），并同步压缩 `clauses`/`lbds`、重映射 watch 与原因下标。
 /// 返回删除的学习子句条数。
-fn inprocessing_learned(
+fn[T : WatchStore] inprocessing_learned(
   clauses : Array[Clause],
   lbds : Array[Int32],
-  watches : @hashmap.HashMap[Int32, Array[Int32]],
+  watches : T,
   assign : Array[Int32],
   levels : Array[Int32],
   reasons : Array[Int32],
@@ -829,7 +970,7 @@ fn inprocessing_learned(
       kept += 1
     }
   }
-  for list in watches.values() {
+  watches.watch_for_each(fn(list) {
     let mut write = 0
     for index in list {
       let next = remap[index]
@@ -839,7 +980,7 @@ fn inprocessing_learned(
       }
     }
     list.truncate(write)
-  }
+  })
   for i, reason in reasons {
     if reason >= first_learnt && reason < old_count {
       let next = remap[reason]
@@ -1130,7 +1271,7 @@ priv struct SearchState {
   reasons : Array[Int32]
   activity : Array[Double]
   saved : Array[Bool]
-  watches : @hashmap.HashMap[Int32, Array[Int32]]
+  watches : WatchTable
   trail : Array[Int32]
   qhead : @ref.Ref[Int32]
   order : VarHeap
@@ -1161,7 +1302,7 @@ fn SearchState::new(
     reasons: [],
     activity: [],
     saved: [],
-    watches: @hashmap.HashMap([]),
+    watches: WatchTable::new(max_var),
     trail: [],
     qhead: @ref.Ref(0),
     order: var_heap_new(0),
@@ -1199,13 +1340,13 @@ fn SearchState::reserve_originals(self : SearchState, count : Int32) -> Int32 {
     clauses[i + count] = self.clauses[i]
     lbds[i + count] = self.lbds[i]
   }
-  for list in self.watches.values() {
+  self.watches.for_each(fn(list) {
     for i in 0..<list.length() {
       if list[i] >= start {
         list[i] += count
       }
     }
-  }
+  })
   for i in 0..<self.reasons.length() {
     if self.reasons[i] >= start {
       self.reasons[i] += count
@@ -1220,6 +1361,7 @@ fn SearchState::reserve_originals(self : SearchState, count : Int32) -> Int32 {
 
 ///|
 fn SearchState::grow(self : SearchState, max_var : Int32) -> Unit {
+  self.watches.grow(max_var)
   for index in self.assign.length()..<max_var {
     self.assign.push(-1)
     self.levels.push(0)
