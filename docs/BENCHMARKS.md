@@ -598,3 +598,31 @@ python -I -B scripts/bench_public.py `
 python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json `
   --manifest examples/bench/industrial/manifest.json --tolerance 0.05 --limit 10
 ```
+
+## 13. PERF-09 单参数收敛筛选（no-change）
+
+日期：2026-12-04。目标：同一 `budget=100000`、`timeout=5s`、`repetitions=1`、`--skip-minisat` 配置下，在 119 固定实例上把 solved 从 22 提到至少 23，且已解实例不退化、PAR-2 上涨不超过 2%。机器与工具链同第 12 节（Windows 11 AMD64，moonc `1.0.0-rc1+3c0520448`）。
+
+筛选集为 20 个按赛道分层的 UNKNOWN 实例（`_build/graph-evidence/PERF-09/subset.json`），基线 20/20 仍 UNKNOWN、PAR-2 200.0s。逐个单变量构建 release CLI，测量完后回退：
+
+| 变体 | 改动 | 20 例冲突下降/上升 | solved 变化 | 结论 |
+| --- | --- | ---: | ---: | --- |
+| A | LBD 重启阈值 1.43×→1.25× | 0 / 16 | 0 | 变差 |
+| B | 重启时删除 LBD>2 | 0 / 16 | 0 | 明显变差，部分打满 100k |
+| D | 重启时删除 LBD>6 | 14 / 4 | 0 | 冲突下降，但需全量确认 |
+| E | Luby 重启基数 100→50 | 3 / 12 | 0 | 变差 |
+| F | LBD 重启阈值 1.43×→1.6× | 3 / 12 | 0 | 变差 |
+| G | VSIDS 衰减 0.95→0.99 | 4 / 12 | 0 | 变差 |
+
+D 进入全量 119：仍为 19 SAT / 3 UNSAT / 96 UNKNOWN / 1 watchdog，solved 22/119；PAR-2 979.32s 对基线 980.13s（−0.08%，墙钟噪声内），无新增判定、无已解退化。未达到 solved≥23 的目标。
+
+结论：本轮单参数调整没有带来 solved 增益。D 的“冲突更少”主要来自更大的学习库拖慢传播，在 5s 墙钟下未转化为判定；其余方向直接变差。全部代码改动已回退，`src/solver.mbt` 与提交 `1571822` 一致，不改变默认行为。
+
+复现：
+
+```bash
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/subset.json   --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5   --repetitions 1 --skip-minisat   --json _build/graph-evidence/PERF-09/subset-baseline.json
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json   --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5   --repetitions 1 --skip-minisat   --json _build/graph-evidence/PERF-09/full-D.json
+```
+
+后续若要继续收敛差距，需要算法级改动（例如 chronological backtracking、更强的 proof-safe 预处理，或重启与学习库的联合策略），并重新在 119 上判定；不在本轮范围内。
