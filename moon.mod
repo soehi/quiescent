@@ -1,6 +1,6 @@
 name = "soehi/quiescent"
 
-version = "0.9.0-rc1"
+version = "0.9.0"
 
 readme = "README.md"
 

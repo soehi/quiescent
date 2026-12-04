@@ -16,6 +16,16 @@
 
 ## 1. 当前状态
 
+### v0.9.0 状态（2026-12-04）
+
+- 2026-12-04 发布 `0.9.0` 稳定版，取代 `0.9.0-rc1`；公开 API 基线 157 行、57 个符号，仅新增可选参数与 setter，不修改既有签名。
+- 相对 `0.9.0-rc1` 合入：学习库硬上限（`hard_max_learnts` / `--hard-max-learnts`）、搜索期 proof-safe inprocessing（默认关闭）、进程级资源包装 `scripts/run_with_limits.py`、工业 UNSAT 证书矩阵（12 个用例，internal 12/12、`drat-trim` 7/7）与 watch 表直接索引。
+- watch 表直接索引是等价变换，固定预算吞吐在 3 个实例上提升 4.3–6.6%；119 实例仍为 22/119 solved，不声明求解能力提升。
+- 测试 158 项在 native、wasm-gc release、js 三目标通过；`run_with_limits.py --self-test` Windows 实测通过。
+- 1.0.0 暂不发布，等待 MoonBit 1.0 正式版与 OPS-05（`moonc` native release 测试驱动 `0xC0000005`）修复；PERF-05 / PERF-06 已纳入本版本，PERF-07 的大实例吞吐优化为 no-change。
+
+以下 `0.9.0-rc1` 条目为历史发布记录，保留用于对照：
+
 ### v0.9.0-rc1 状态（2026-12-02）
 
 - 2026-12-02 发布 `0.9.0-rc1` 预发布候选；功能面与 0.5.0 相同，公开 API 基线（155 行、55 个符号）不变。

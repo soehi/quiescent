@@ -2,16 +2,38 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.9.0] - 2026-12-04
+
+v0.9.0 是 1.0.0 之前的最后一个稳定 0.x 版本，也是 `0.9.0-rc1` 之后的正式发布。相比 `0.9.0-rc1`，本版合入学习库硬上限、搜索期 proof-safe 化简、进程级资源包装、工业 UNSAT 证书矩阵与 watch 表直接索引，并补齐相应文档与 CI。公开 API 只有新增的可选参数与 setter，不删除或修改既有签名；默认求解行为、统计与证书语义不变。
 
 ### 新增
 
 - 学习库硬上限：`solve` / `solve_without_proof` / `solve_with_drup` 新增可选 `hard_max_learnts? : Int32 = 0`，新增 `Solver::set_hard_max_learnts(cap)`，CLI 新增 `--hard-max-learnts N`。`0` 关闭并逐字节保持现有行为；正数表示存活学习子句（含锁定/单元/二值子句）硬上限，加入新学习子句前先精简，仍达到上限则返回 `Unknown("学习库硬上限 N 已到达")` 且不加入该子句。负数在库层抛 `ParseError`，CLI 退出 `2`。软目标 `max_learnts` 语义不变。
-- 搜索期 proof-safe 化简（默认关闭）：`solve` / `solve_with_assumptions` / `solve_without_proof` / `solve_with_drup` 新增可选 `inprocessing? : Bool = false`，新增 `Solver::set_inprocessing(enable)`，CLI 新增 `--inprocessing`。启用时在决策层 0 每 1000 次冲突及增量调用回到根层后，仅对学习子句区执行重复文字去重、删除重言式、删除被根层真值文字满足且未被原因链锁定的子句；不新增非重言子句，也不改变非重言子句的文字集合（仅移除重复出现的文字），不做 RAT/DRAT-UP，不修改原句区与赋值/层级/原因链。删除时同步压缩 `clauses`/`lbds`、重映射 watch 与原因下标并递减存活学习计数，DRUP 路径输出删除行。默认 `false` 时结论、统计与证明输出与既有路径逐字段一致。
+- 搜索期 proof-safe 化简（默认关闭）：`solve` / `solve_with_assumptions` / `solve_without_proof` / `solve_with_drup` 新增可选 `inprocessing? : Bool = false`，新增 `Solver::set_inprocessing(enable)`，CLI 新增 `--inprocessing`。启用时在决策层 0 每 1000 次冲突及增量调用回到根层后，仅对学习子句区执行重复文字去重、删除重言式、删除被根层真值文字满足且未被原因链锁定的子句；不新增非重言子句，也不改变非重言子句的文字集合（仅移除重复出现的文字），不做 RAT/DRAT-UP，不修改原句区与赋值/层级/原因链。删除时同步压缩 `clauses`/`lbds`、重映射 watch 与原因下标并递减存活学习计数，DRUP 路径输出删除行。默认 `false` 时结论、统计与证明输出与既有路径逐字段一致。实测该 pass 不降低冲突数，采样 UNKNOWN 实例仍为 UNKNOWN。
+- 进程级硬资源包装：新增 `scripts/run_with_limits.py`，在 CLI 外强制约束整棵进程树的墙钟与内存。`--timeout-ms N`（`0` 关闭）、`--max-rss-kb N`（`0` 关闭）、`--json`、`--self-test`，`--` 之后为子命令。Windows 使用 Job Object（`ProcessMemoryLimit` + `JobMemoryLimit`、`KILL_ON_JOB_CLOSE`、`TerminateJobObject`）；POSIX 使用 `setsid` + `RLIMIT_AS` + `killpg`。退出码 `124` 表示墙钟到期、`137` 表示内存限制触发，其他透传子进程退出码，参数/环境错误为 `2`；这些退出码与求解器 `0/1/2/10/20` 契约分离，不会被误报为求解结论。`--self-test` 覆盖超时、内存、退出码透传与整棵树清理（Windows 实测 5/5；POSIX 分支按源码审查，未在本机实测）。
+- watch 表直接索引：`SearchState.watches` 从 `HashMap[Int32, Array[Int32]]` 改为按 `lit_code = variable * 2 + negated` 直接索引的 `WatchTable`（`Array[Array[Int32]?]`，空槽为 `None`，按需扩容）。watch 列表顺序、子句下标、trail 与传播顺序不变，因此结果、模型、全部统计字段、UNKNOWN reason 与 DRUP 输出逐字节一致；默认 A/B 6/6、158 项测试与 `php_8_7` 默认/inprocessing 证书 SHA 均与优化前相同。固定预算吞吐在 `php_8_7`、`20180321`、`9dlx` 上提升 4.3–6.6%，冲突数不变。119 实例全量仍为 22 solved，PAR-2 差值不归因于本优化。
+
+### 证书与验收
+
+- 工业 UNSAT 证书矩阵：`scripts/cert_matrix.json` 从 9 个用例扩展到 12 个，加入 119 报告中的 3 个 UNSAT 实例（`hwmcc10-timeframe-expansion-k45-bc57sensorsp1-tseitin`、`Steiner-9-5-bce`、`Break_unsat_04_03.xml`），记录 `gbd_id`、`path`、`sha256`、`bytes`、`expected=unsat` 与 `internal+drat-trim`。`scripts/verify_certificates.py` 新增 `--cache`，求解前强制校验文件存在、字节数与 SHA-256，缺失或不匹配退出 `2`，不静默跳过；`scripts/fetch_industrial.py` 新增可重复 `--gbd-id`。CI 的 `certificates.yml` 增加工业 UNSAT 作业，分别用 internal 与 `drat-trim` 校验，任一步失败即失败。实测 internal 12/12、`drat-trim` 7/7 通过。
+- 119 实例报告：新增 `scripts/run_119_report.py` 与 `docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md`，按 `v0.9.0-rc1` 固定标签校验 119 个实例，记录 19 SAT / 3 UNSAT / 96 UNKNOWN / 1 watchdog 与 PAR-2 口径。
 
 ### 文档
 
-- 同步 `docs/API.md`（57 个公开符号）、`docs/api-baseline.txt`、`docs/INTEGRATION.md`、`docs/arch.md`、`ARCHITECTURE.md`、`docs/CERTIFICATES.md` 的 inprocessing 安全边界与资源边界。
+- 同步 `docs/API.md`（57 个公开符号）、`docs/api-baseline.txt`（157 行）、`docs/api-coverage.md`（57/57）、`docs/INTEGRATION.md`、`docs/arch.md`、`ARCHITECTURE.md`、`docs/ERRORS.md` 与 `docs/CERTIFICATES.md` 的 inprocessing 安全边界、进程资源包装退出码与 watch 表说明。
+
+### 兼容性
+
+- 公开 API 仅新增可选的 `hard_max_learnts~` / `inprocessing~` 参数与 `Solver::set_hard_max_learnts` / `Solver::set_inprocessing`；`docs/api-baseline.txt` 从 0.5.0 的 155 行/55 个符号增至 157 行/57 个符号，不删除或修改既有公开签名。
+- 默认行为不变：`hard_max_learnts=0` 关闭硬上限、`inprocessing=false` 关闭搜索期化简、`ema_alpha=0.0` 走原 VSIDS 路径；restart 间隔、LBD 窗口、`max_learnts=20000` 与预处理默认值均未调整。watch 表直接从索引是等价变换，默认路径的结论、统计与 DRUP 输出逐字节一致。
+- 测试数从 0.9.0-rc1 的 141 增至 158，native、wasm-gc release、js 三目标通过；`scripts/run_with_limits.py --self-test` 在 Windows 实测通过。
+
+### 已知限制
+
+- OPS-05：`moonc v1.0.0-rc1+3c0520448` 的 core `Array[String][:].join` 在 native release 下遇到单元素数组会崩溃，`moon test --release --target native` 的测试驱动以 `0xC0000005` 退出。属编译器/标准库外部阻塞，release CLI 与可执行程序不受影响。
+- PERF-05 / PERF-06 已纳入本版本（分别为搜索期 proof-safe inprocessing 与学习库硬上限）；PERF-07 的大实例吞吐优化为 no-change；PERF-09 只合入 watch 表直接索引，119 实例 solved 仍为 22/119，不声明求解能力提升。
+- 搜索期 inprocessing 只删除永久满足或重言的学习子句，实测不降低冲突数，也不改变 UNKNOWN 判定。
+- 1.0.0 不随本版本发布；等待 MoonBit 1.0 正式版与 OPS-05 修复。此前 `1.0.0-rc1` 被 mooncakes 的 `major > 0` 平台闸门以 403 拒绝，因此 1.0 之前的最后一个版本取 `0.9.0`。
 
 ## [0.9.0-rc1] - 2026-12-02
 
