@@ -650,3 +650,36 @@ python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/fu
 ```bash
 python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json   --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5   --repetitions 1 --skip-minisat   --json _build/graph-evidence/PERF-09/full-watchtable.json
 ```
+
+## 15. PERF-09 时段回溯（chronological backtracking）筛选（no-change）
+
+日期：2026-12-04。目标：在同第 13/14 节的 119 固定实例、`budget=100000`、`timeout=5s`、`repetitions=1`、`--skip-minisat` 配置下，solved 从 22 提到至少 24，已解实例不退化，PAR-2 不超过基线 +2%。机器与工具链同第 12 节（Windows 11 AMD64，moonc `1.0.0-rc1+3c0520448`）。
+
+候选实现（仅 `src/solver.mbt`，不新增公开 API/CLI 参数）：冲突分析（含递归最小化与回溯层重算）之后，若学习子句 LBD 严格大于阈值且标准回跳满足 `backtrack_level < decision_level - 1`（非断言场景，至少跨越一个决策层），把回跳目标改为 `decision_level - 1`，只撤销原冲突层并保留中间层赋值。first-UIP 学习子句除断言文字外都位于 `<= backtrack_level` 层，因此回退到 `decision_level - 1` 后其余文字仍为假、断言变量（原冲突层）被撤销后重新入队，学习子句在新层仍是断言子句；trail 分层、`levels`、`reasons`、watches 与原因链不变量不变，默认路径仅由该回跳目标改变搜索路径。为保持 opt-in `hard_max_learnts` 的既有语义（CB 保留的中间层瞬态原因链会锁定学习子句），硬上限精简在首次无法降到上限以下时先撤销到根层解除瞬态锁定、再精简一次，仍返回 `Unknown`；`hard_max_learnts=0` 的默认路径不经过该分支。
+
+筛选集为 20 个分层 UNKNOWN 实例（`_build/graph-evidence/PERF-09/subset.json`），基线 20/20 仍 UNKNOWN、PAR-2 200.0s、总冲突 1,188,559。各变体单独构建 release CLI，测量后回退：
+
+| 变体 | 触发条件 | 20 例总冲突 | 相对基线 | 逐例冲突 下降/持平/上升 | solved |
+| --- | --- | ---: | ---: | ---: | ---: |
+| CB-4 | LBD > 4，跨 ≥1 层 | 1,380,073 | +16.1% | 0 / 4 / 16 | 0 |
+| CB-8 | LBD > 8，跨 ≥1 层 | 1,281,336 | +7.8% | 0 / 5 / 15 | 0 |
+| CB-2+2 | LBD > 2，跨 ≥2 层 | 1,341,367 | +12.9% | 2 / 4 / 14 | 0 |
+| CB-4cap | LBD > 4，跨 ≥1 层且距离 ≤4 | 1,293,780 | +8.9% | 0 / 4 / 16 | 0 |
+
+所有变体在 20 例上均未产生新判定；逐例看冲突普遍上升，说明保留中间层带来的额外决策与传播超过了其节省的工作量。CB-4 在基线已解的 22 例上单独回归：19 SAT / 3 UNSAT / 0 UNKNOWN，`deterministic=22/22`，22 例 PAR-2 总和 10.13s→7.38s（含第 14 节 watch 表优化的时段差异），无已解实例退化。
+
+取冲突增幅最小的 CB-8 进入全量 119：19 SAT / 3 UNSAT / 96 UNKNOWN / 1 watchdog，solved 22/119；PAR-2 978.84s 对基线 980.13s（−0.13%，墙钟噪声内）；逐例 status 变化 0，`deterministic=22/22`；总冲突 4,915,482 对基线 4,327,948（+13.6%），吞吐下降但没有跨过任何判定边界。
+
+候选完整性检查：`moon test --target native` 158/158 通过；`php_8_7` 默认与 `--inprocessing` 的 DRUP 均经 `scripts/check_drup.py` 独立验证（默认 `VERIFIED: 6879 additions, 5576 deletions`，inprocessing `VERIFIED: 6879 additions, 6299 deletions`）；`check_determinism.py --runs 3` 在 `php_8_7` 与 `php_7_6` 上均 3/3 一致。
+
+结论：CB 在该求解器的 5s/100k 配置下没有带来 solved 增益，反而使冲突吞吐一致下降；未达到 solved≥24 的目标。全部代码改动已回退，`src/solver.mbt` 与提交 `b1aff42` 一致，默认行为、统计与证明输出不变；回退后 `moon test --target native` 158/158 通过。
+
+回退后的验收全量（同一命令，输出 `full-final.json` / `full-final.md`）：19 SAT / 3 UNSAT / 96 UNKNOWN / 1 watchdog，solved 22/119，PAR-2 977.34s，`deterministic=22/22`，对基线逐例 status 变化 0；`php_8_7` 默认与 `--inprocessing` 的 DRUP 重新验证通过（`VERIFIED: 8497 additions, 7700/7717 deletions`），`check_determinism.py --runs 3` 在 `php_8_7` 与 `php_7_6` 上仍 3/3 一致。
+
+复现：
+
+```bash
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/subset.json   --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5   --repetitions 1 --skip-minisat   --json _build/graph-evidence/PERF-09/subset-cb8.json
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json   --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5   --repetitions 1 --skip-minisat   --json _build/graph-evidence/PERF-09/full-cb8.json
+python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/PERF-09/full-cb8.json
+```
