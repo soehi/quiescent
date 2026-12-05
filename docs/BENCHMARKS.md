@@ -683,3 +683,46 @@ python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/su
 python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json   --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5   --repetitions 1 --skip-minisat   --json _build/graph-evidence/PERF-09/full-cb8.json
 python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/PERF-09/full-cb8.json
 ```
+
+## 16. PERF-10 等价文字替换（ELS）预处理筛选（no-change）
+
+日期：2026-12-05。目标：在 119 固定实例、`budget=100000`、`timeout=5s`、`repetitions=1`、`--skip-minisat` 配置下，用 proof-safe 的等价文字替换（ELS）在搜索前压缩公式，把 solved 从 22 提到至少 24，已解实例不退化，PAR-2 不超过基线 +2%。机器与工具链同第 13/15 节（Windows 11 AMD64，moonc `1.0.0-rc1+3c0520448`）。
+
+候选实现（`src/els.mbt` 新增 + `src/solver.mbt` 一处调用，不新增公开 API/CLI 参数；增量 `Solver` 路径不经过 `solve_core`，行为保持不变）：对一次性求解入口（`solve`/`solve_with_assumptions`/`solve_without_proof`/`solve_with_drup`，均在 `solve_core` 中，`budget=0` 跳过）在 `normalize_clauses` 之前，从原始二元子句（去重后恰两个不同文字、非重言）建蕴含图，迭代 Tarjan 求强连通分量；同一分量内（且不含互补文字，否则公式必然 UNSAT、放弃替换原样交回求解器）以编号最小节点为代表，把非代表文字统一替换为代表。证明安全：按 BFS 生成树顺序，对每个被替换文字 `u`（代表 `rep`）发出 `(¬u ∨ rep)`、`(¬rep ∨ u)` 两条 RUP learn 行；替换后的子句以 RUP 新增并删除原句；替换后变成重言的子句直接删除。代表文字与等值子句保留在输出公式中，保证模型一致（`v ↔ rep`），因此 SAT 模型直接满足原始公式（`validate_model` 用原始输入校验）。
+
+候选阶段各项检查均留存原始日志（均在 `_build/graph-evidence/PERF-10/` 下）：
+- `moon test` 三目标 164/164 通过：`logs/moon-test-native.log`、`logs/moon-test-wasm-gc.log`、`logs/moon-test-js.log`；三目标 release 构建成功：`logs/build-native-release.log`、`logs/build-wasm-gc-release.log`、`logs/build-js-release.log`。
+- DRUP 证书：`Steiner-9-5`、`Break`、`els_unsat`、`els_big3` 经 `scripts/check_drup.py` 与 `drat-trim` 双重验证通过；`hwmcc10-...-tseitin` 仅 `drat-trim` 单验（`check_drup` 未完成，`cert/hwmcc.check_drup.out` 为空）——见 `logs/cert-verification.log`。ELS 触发的构造实例：`cert/els_unsat.cnf`（18 增 11 删）、`cert/els_big3.cnf`（1600 文字替换，3201 增 1600 删），证书在 `cert/`。
+- 确定性 `scripts/check_determinism.py --runs 3` 3/3 一致（含 ELS 触发的 `driverlog1_v01a`、`ferry5_v01i` 与 `18_1`）：`logs/check_determinism.log`。
+- 候选源码留档：`candidate-src/`（`els.mbt`、`els_wbtest.mbt`、`solver.mbt.diff`）。
+- ELS 触发分析（119 例中 26 例存在等价文字）：`els-analysis.txt`。
+
+20 例分层 UNKNOWN 筛选（清单 `_build/graph-evidence/PERF-09/subset.json`；结果 `subset-els.json`，日志 `logs/subset-run.log`）：
+
+| 变体 | solved | 总冲突 | PAR-2 |
+|---|---:|---:|---:|
+| 基线（PERF-08） | 0 | 1,138,558 | 200.0s |
+| ELS 候选 | 0 | 1,088,313 | 200.0s |
+
+筛选集 20/20 仍 UNKNOWN，未产生任何新判定。
+
+全量 119（候选 `full-final.json`，基线 `PERF-08/run/raw-results.json`；`compare_full.py` 输出见 `logs/compare_full.log`。因本轮用 `--instance` 逐例运行导致实例名缺 `.cnf` 后缀，比对改用名称归一化后的 `full-final-normalized.json`）：
+
+| 指标 | 基线 | ELS 候选 |
+|---|---:|---:|
+| SAT / UNSAT / UNKNOWN / watchdog | 19 / 3 / 96 / 1 | 19 / 3 / 96 / 1 |
+| solved | 22 | 22 |
+| 总冲突 | 4,327,948 | 4,333,133 |
+| PAR-2 | 980.13s | 978.69s |
+
+逐例：gained 0、lost 0、status 变化 0；PAR-2 相对基线 −0.15%（墙钟噪声内），未超过 +2%。候选在基线已解的 8 个 ELS 触发实例（depots2、driverlog1_v01a、driverlog1_v01i、ferry10、ferry5、ferry6、AProVE09-01、AProVE09-03）上全部保持 solved，无退化（AProVE09-03：replaced=15606，基线 sat、534 conflicts，见 `els-analysis.txt:9`）。
+
+结论：ELS 在本求解器的 5s/100k 配置下未带来 solved 增益，solved 仍为 22，未达到契约第 5 条 `solved≥24` 的目标。已按契约在分支 `perf-10-els` 内回退全部候选代码（`src/solver.mbt` 恢复到 `1497372`，删除 `src/els.mbt`、`src/els_wbtest.mbt`）；回退后 `moon test --target native` 158/158 通过（`logs/moon-test-native-reverted.log`），默认行为、统计与证明输出不变。本节仅保留 no-change 记录与证据，不推送、不合回 main。
+
+复现（候选阶段，release CLI 来自 worktree `_build/graph-evidence/PERF-10/wt`）。注意：worktree 的 release CLI 已随回退重新构建为无 ELS 版本；要复现候选结果，需先把 `candidate-src/els.mbt`、`candidate-src/els_wbtest.mbt` 与 `candidate-src/solver.mbt.diff` 应用到 `1497372`，再 `moon build --release --target native` 重建，然后执行：
+
+```bash
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/subset.json --cli _build/graph-evidence/PERF-10/wt/_build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-10/subset-els.json
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/graph-evidence/PERF-10/wt/_build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-10/full-final.json
+python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/PERF-10/full-final-normalized.json
+```
