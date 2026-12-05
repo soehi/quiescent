@@ -2,6 +2,21 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.1] - 2026-12-05
+
+`0.9.1` 是修复 `0.9.0` 发布产物自报版本错误的补丁发布。`0.9.0` 已发布到 mooncakes 且**不可覆盖**（注册表不允许同版本重发），因此只能以新版本号修正，不改写 `0.9.0` 的历史条目与日期。
+
+### 修复
+
+- **CLI `--version` 自报版本错误**：`0.9.0` 的源码与发布产物都把 `--version` 输出固定为 `quiescent 0.9.0-rc1`（`cmd/main/main.mbt` 硬编码了候选版本字符串），与 `moon.mod` 的 `version = "0.9.0"` 不一致。现在版本只来自单一常量 `QUIESCENT_VERSION`，`--version` / `-V` / `version` 输出 `quiescent 0.9.1`；其他命令的解析、输出与退出码不变。
+- **同源回归测试**：新增 `cmd/main/main_test.mbt`，从仓库 `moon.mod` 解析 `version`，断言 release 构建实际打印的版本行（`quiescent <version>`，含结尾换行）与 `moon.mod` 逐字一致；`release.yml` 的 `dist/quiescent --version` 冒烟输出同样被该断言约束，版本漂移会让测试失败。
+
+### 兼容性
+
+- 只改变 `--version` 的版本字符串与当前版本文档引用；不改变求解行为、公开 API、统计、证书语义与 CLI 退出码，`docs/api-baseline.txt` 不变。
+- `0.9.1` 与 `0.9.0` 的库接口完全相同，可直接替换安装。
+- 安装：`moon add soehi/quiescent@0.9.1`；回退仍可用 `soehi/quiescent@0.9.0`。
+
 ## [0.9.0] - 2026-12-04
 
 v0.9.0 是 1.0.0 之前的最后一个稳定 0.x 版本，也是 `0.9.0-rc1` 之后的正式发布。相比 `0.9.0-rc1`，本版合入学习库硬上限、搜索期 proof-safe 化简、进程级资源包装、工业 UNSAT 证书矩阵与 watch 表直接索引，并补齐相应文档与 CI。公开 API 只有新增的可选参数与 setter，不删除或修改既有签名；默认求解行为、统计与证书语义不变。

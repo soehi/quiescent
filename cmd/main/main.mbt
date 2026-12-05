@@ -6,6 +6,18 @@ pub enum Command {
 }
 
 ///|
+/// `--version` 的唯一版本来源。发布时与 `moon.mod` 的 `version` 同步递增。
+/// `cmd/main/main_test.mbt` 读取 `moon.mod` 并断言两者逐字相同，因此 release
+/// 构建（`release.yml` 冒烟 `dist/quiescent --version`）不会自报与 `moon.mod`
+/// 不一致的版本（0.9.0 曾自报 `0.9.0-rc1`）。
+pub const QUIESCENT_VERSION : String = "0.9.1"
+
+///|
+pub fn version_line() -> String {
+  "quiescent \{QUIESCENT_VERSION}\n"
+}
+
+///|
 struct Options {
   mut file : String?
   mut budget : Int32
@@ -425,7 +437,7 @@ fn result_exit_code(result : @src.SolveResult) -> Int32 {
 }
 
 ///|
-fn read_source(path : String?) -> String raise {
+pub fn read_source(path : String?) -> String raise {
   let handle = match path {
     None | Some("-") => 0UL
     Some(file) => {
@@ -713,14 +725,14 @@ fn command_encode(arguments : Array[String]) -> Command raise {
 }
 
 ///|
-fn execute(arguments : Array[String]) -> Command raise {
+pub fn execute(arguments : Array[String]) -> Command raise {
   if arguments.length() == 0 {
     return Help
   }
   match arguments[0] {
     "-h" | "--help" | "help" => Help
     "-V" | "--version" | "version" => {
-      print_text("quiescent 0.9.0-rc1\n")
+      print_text(version_line())
       Exit(0)
     }
     "solve" => command_solve(arguments[1:].to_owned())

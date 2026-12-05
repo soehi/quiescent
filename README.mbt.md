@@ -54,7 +54,7 @@ quiescent/
 ├── README.mbt.md         # moonbitlang.io 包页面简介（本文件）
 ├── CHANGELOG.md          # 版本变更
 ├── NOTICE.md             # 归属与许可证说明
-├── moon.mod              # soehi/quiescent 0.9.0，source = .
+├── moon.mod              # soehi/quiescent 0.9.1，source = .
 └── LICENSE               # Apache-2.0
 ```
 
@@ -104,10 +104,10 @@ CLI 位于 `cmd/main`，使用 `moon run cmd/main -- <参数>` 运行。把库�
 
 ### 作为依赖安装
 
-从 mooncakes 安装发布版本 `0.9.0`：
+从 mooncakes 安装发布版本 `0.9.1`：
 
 ```bash
-moon add soehi/quiescent@0.9.0
+moon add soehi/quiescent@0.9.1
 ```
 
 ## 快速开始
@@ -341,7 +341,7 @@ moon build --target native --release
 moon build --target wasm-gc --release
 ```
 
-当前共 158 项测试（0.4.0 发布时为 120；当前源码含 EMA、硬上限、inprocessing、证书、错误分类与 API 覆盖回归；native、wasm-gc release、js 三目标全绿），覆盖证书输出、写入失败、不同时机的回溯、2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、80 组 18 步增量序列差分、交错追加后学习库压缩的 watch 完整性、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
+当前 native 160 项、wasm-gc release 与 js 各 158 项测试（0.4.0 发布时为 120；当前源码含 EMA、硬上限、inprocessing、证书、错误分类、API 覆盖与 CLI 版本同源回归；CLI 版本回归因 `cmd/main` 只支持 native 而只在 native 目标运行；三目标全绿），覆盖证书输出、写入失败、不同时机的回溯、2 变量全部非空子句集合穷举、20,000 个固定种子随机公式暴力差分、2,000 个随机假设核心差分、80 组 18 步增量序列差分、交错追加后学习库压缩的 watch 完整性、PHP(7,6) 学习库删除回归，以及空公式、空子句、重复文字、重言式、超长（>1000 文字）子句、声明变量数不足、尾部注释、CRLF、UTF-8 BOM、截断 DIMACS 等边界输入。
 
 CI 在 Ubuntu、macOS 和 Windows 上运行，使用 MoonBit `latest` 工具链（当前为 moonc v1.0.0-rc1），覆盖类型检查、格式检查、native 与 `js` 测试、`wasm-gc` release 测试以及 native/wasm-gc 构建，并用固定版本 `dratify` 复核 UNSAT 证书。工作流固定 GitHub Actions 的 commit SHA，并上传 wasm 构建产物。
 
@@ -358,7 +358,7 @@ git diff --exit-code
 
 ## 发布说明
 
-当前版本为 `0.9.0`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。已知限制见 [README 的已知限制](README.md#已知限制090) 与 [CHANGELOG](CHANGELOG.md)。
+当前版本为 `0.9.1`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。已知限制见 [README 的已知限制](README.md#已知限制091) 与 [CHANGELOG](CHANGELOG.md)。
 
 发布流程：
 
