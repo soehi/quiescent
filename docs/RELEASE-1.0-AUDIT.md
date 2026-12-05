@@ -143,15 +143,15 @@
 - 回归集覆盖公开入口：`scripts/api_test_coverage.py` 报 `57 public symbols, 57 referenced, 0 missing`（C8）；22 个 `*_test.mbt` 测试文件；native 160 / wasm-gc 158 / js 158 全通过（C9–C11）。
 - SemVer 与 CHANGELOG：`CHANGELOG.md` 维护至 `[0.9.1] - 2026-12-05`，并保留 0.9.0 / 0.9.0-rc1 历史条目；`README.md:77–84` SemVer 政策。
 - 架构/集成文档：`docs/arch.md`、`docs/INTEGRATION.md`、`docs/API.md`、`docs/DETERMINISM.md` 齐备。
+- `docs/api-coverage.md` 覆盖率页已同步（已修复）：以 `python -I -B scripts/api_test_coverage.py --docs docs/api-coverage.md` 重新生成，`Symbols: **57** total, **57** referenced, **0** missing`，`Total 57 / 57 / 0`，测试源 25 文件；此前记录的 55 符号陈旧问题已在提交 `658377b` 修复（diff 仅计数、新增 `Solver::set_hard_max_learnts` / `Solver::set_inprocessing` 两行与引用位置，无符号删除或改名）。
 
 **未满足 / 未验证**
 
-- **`docs/api-coverage.md` 陈旧（未满足）**：该文件当前写 `Symbols: **55** total, **55** referenced`（`docs/api-coverage.md:34`），仍是 0.5.0 时代表格；而当前生成结果与基线均为 57/57（C5/C8）。文档与事实不一致。
 - **ROADMAP 历史行计数口径不一致（登记，不改写）**：`docs/ROADMAP.md:32` 的历史记录写“测试 158 项在 native、wasm-gc release、js 三目标通过”，与当前事实（native 160 / wasm-gc 158 / js 158）不符。因属历史发布记录，本审计不改写，仅登记为文档口径风险。
 
-**风险**：陈旧覆盖率页会误导维护者判断“哪些符号无测试”；历史计数不一致易引发对测试规模的误读；属低风险但影响可维护性。
+**风险**：历史计数不一致易引发对测试规模的误读；属低风险但影响可维护性。
 
-**责任动作与优先级**：重生成 `python -I -B scripts/api_test_coverage.py --tests src --docs docs/api-coverage.md` 使 55→57 与基线一致；P2。ROADMAP 在下一版本历史条目修订时统一口径；P3。
+**责任动作与优先级**：ROADMAP 在下一版本历史条目修订时统一口径；P3。
 
 ---
 
