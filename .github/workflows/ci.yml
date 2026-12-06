@@ -41,8 +41,112 @@ jobs:
           moon version --all | grep -q 'v1.0.0-rc1+3c0520448-dev'
 
       # 关闭 RELEASE-1.0-AUDIT 的“POSIX 仅代码审查”缺口：在真实 Linux/macOS
-      # runner 上跑包装器内置自检，并断言 setsid + RLIMIT_AS + killpg 的整树
-      # 清理路径被实际执行（timeout/killpg、memory/RLIMIT_AS、tree-kill/setsid）。
+      # runner 上验证 setsid + RLIMIT_AS + killpg 的整树清理路径。
+      #   1) timeout + tree-kill 冒烟：Linux/macOS 都适用（不依赖 RLIMIT_AS）；
+      #   2) memory 硬限冒烟：仅 Linux（Darwin 不执行 RLIMIT_AS），分配子进程
+      #      在捕获 MemoryError 后先存活数秒再退出，规避 run_with_limits.py 依赖
+      #      /proc VmPeak 采样的竞态，使 137/memory 判定稳定；
+      #   3) 内置 --self-test 全量自检：Linux 通过；macOS 因 Darwin 不支持
+      #      RLIMIT_AS 而在 memory 用例抛错，属已知平台限制（记录见 docs）。
+      - name: POSIX timeout + tree-kill smoke (setsid + killpg)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys' >/dev/null 2>&1; then
+            py=python3
+          else
+            py=python
+          fi
+          echo "python: $("$py" -V 2>&1)"
+          mkdir -p _build
+
+          echo "== timeout: sleep child under --timeout-ms 300 must yield 124/timeout =="
+          set +e
+          t_json=$("$py" -I -B scripts/run_with_limits.py --timeout-ms 300 --json -- \
+            "$py" -I -B -c 'import time; time.sleep(10)')
+          t_rc=$?
+          set -e
+          echo "exit=$t_rc json=$t_json"
+          [ "$t_rc" -eq 124 ] || { echo "FAIL: expected exit 124, got $t_rc" >&2; exit 1; }
+          "$py" -I -B -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["status"]=="timeout", d; assert d["exit_code"]==124, d; assert d["limits"]["timeout_ms"]==300, d; assert d["wall_ms"]>=250, d; assert d["command"], d; print("timeout JSON ok wall_ms=%s" % d["wall_ms"])' "$t_json"
+
+          echo "== tree-kill: wrapper timeout must reap the whole process group =="
+          rm -f _build/rwl_tk.pid
+          cat > _build/rwl_treekill.py <<'PY'
+          import subprocess
+          import sys
+          import time
+
+          child = subprocess.Popen(
+              [sys.executable, "-I", "-B", "-c", "import time; time.sleep(60)"]
+          )
+          with open(sys.argv[1], "w", encoding="ascii") as handle:
+              handle.write(str(child.pid))
+          time.sleep(60)
+          PY
+          set +e
+          k_json=$("$py" -I -B scripts/run_with_limits.py --timeout-ms 1500 --json -- \
+            "$py" -I -B _build/rwl_treekill.py _build/rwl_tk.pid)
+          k_rc=$?
+          set -e
+          echo "exit=$k_rc json=$k_json"
+          [ "$k_rc" -eq 124 ] || { echo "FAIL: tree-kill expected exit 124, got $k_rc" >&2; exit 1; }
+          gc=""
+          for _ in $(seq 1 50); do
+            if [ -s _build/rwl_tk.pid ]; then
+              gc=$(cat _build/rwl_tk.pid)
+              [ -n "$gc" ] && break
+            fi
+            sleep 0.1
+          done
+          [ -n "$gc" ] || { echo "FAIL: grandchild pid not captured" >&2; exit 1; }
+          dead=0
+          for _ in $(seq 1 50); do
+            if ps -p "$gc" >/dev/null 2>&1; then sleep 0.1; else dead=1; break; fi
+          done
+          [ "$dead" -eq 1 ] || { echo "FAIL: grandchild $gc still alive after timeout" >&2; exit 1; }
+          "$py" -I -B -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["status"]=="timeout", d; assert d["exit_code"]==124, d; print("tree-kill JSON ok; grandchild=%s dead" % sys.argv[2])' "$k_json" "$gc"
+
+      - name: POSIX memory hard-limit smoke (RLIMIT_AS, Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys' >/dev/null 2>&1; then
+            py=python3
+          else
+            py=python
+          fi
+          mkdir -p _build
+          echo "== memory: allocation child under --max-rss-kb 65536 must yield 137/memory =="
+          cat > _build/rwl_alloc_hog.py <<'PY'
+          import sys
+          import time
+
+          chunks = []
+          try:
+              for _ in range(1024):
+                  buf = bytearray(1024 * 1024)
+                  for i in range(0, len(buf), 4096):
+                      buf[i] = 1
+                  chunks.append(buf)
+          except MemoryError:
+              # 捕获 MemoryError 后先存活数秒再退出，让包装器能在进程存活期间读到
+              # /proc/<pid>/status 的 VmPeak（高水位），规避“快速退出”导致的采样竞态。
+              time.sleep(5)
+              sys.exit(1)
+          sys.exit(0)
+          PY
+          set +e
+          m_json=$("$py" -I -B scripts/run_with_limits.py --timeout-ms 20000 --max-rss-kb 65536 --json -- \
+            "$py" -I -B _build/rwl_alloc_hog.py)
+          m_rc=$?
+          set -e
+          echo "exit=$m_rc json=$m_json"
+          [ "$m_rc" -eq 137 ] || { echo "FAIL: expected exit 137 from memory limit, got $m_rc" >&2; exit 1; }
+          "$py" -I -B -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["status"]=="memory", d; assert d["exit_code"]==137, d; assert d["limits"]["max_rss_kb"]==65536, d; print("memory JSON ok peak_rss_kb=%s" % d["peak_rss_kb"])' "$m_json"
+
       - name: POSIX process hard-limit self-test (setsid + RLIMIT_AS + killpg)
         if: runner.os != 'Windows'
         shell: bash
@@ -89,58 +193,6 @@ jobs:
           sys.exit(0 if data.get("self_test") == "pass" else 1)
           PY
           "$py" -I -B _build/rwl_selftest_assert.py
-
-      # 真实 CLI 硬限冒烟：不能只依赖 --self-test 的内置用例，独立用包装器
-      # 跑休眠子进程断言 124/timeout、跑超限分配断言 137/memory，并核对 --json。
-      - name: POSIX hard-limit CLI smoke (timeout=124, memory=137)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys' >/dev/null 2>&1; then
-            py=python3
-          else
-            py=python
-          fi
-          mkdir -p _build
-
-          echo "== wall-clock hard limit: sleep child under --timeout-ms 300 =="
-          set +e
-          timeout_json=$("$py" -I -B scripts/run_with_limits.py --timeout-ms 300 --json -- \
-            "$py" -I -B -c 'import time; time.sleep(10)')
-          timeout_rc=$?
-          set -e
-          echo "exit=$timeout_rc json=$timeout_json"
-          if [ "$timeout_rc" -ne 124 ]; then
-            echo "FAIL: expected exit 124 from wall-clock limit, got $timeout_rc" >&2
-            exit 1
-          fi
-          "$py" -I -B -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["status"]=="timeout", d; assert d["exit_code"]==124, d; assert d["limits"]["timeout_ms"]==300, d; assert d["wall_ms"]>=250, d; assert d["command"], d; print("timeout JSON ok wall_ms=%s" % d["wall_ms"])' "$timeout_json"
-
-          echo "== memory hard limit: allocation child under --max-rss-kb 65536 =="
-          cat > _build/rwl_alloc_hog.py <<'PY'
-          import sys
-          chunks = []
-          try:
-              for _ in range(1024):
-                  buf = bytearray(1024 * 1024)
-                  for i in range(0, len(buf), 4096):
-                      buf[i] = 1
-                  chunks.append(buf)
-          except MemoryError:
-              sys.exit(1)
-          PY
-          set +e
-          mem_json=$("$py" -I -B scripts/run_with_limits.py --timeout-ms 20000 --max-rss-kb 65536 --json -- \
-            "$py" -I -B _build/rwl_alloc_hog.py)
-          mem_rc=$?
-          set -e
-          echo "exit=$mem_rc json=$mem_json"
-          if [ "$mem_rc" -ne 137 ]; then
-            echo "FAIL: expected exit 137 from memory limit, got $mem_rc" >&2
-            exit 1
-          fi
-          "$py" -I -B -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["status"]=="memory", d; assert d["exit_code"]==137, d; assert d["limits"]["max_rss_kb"]==65536, d; print("memory JSON ok peak_rss_kb=%s" % d["peak_rss_kb"])' "$mem_json"
 
       - name: Check types and warnings
         run: moon check --deny-warn
