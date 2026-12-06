@@ -173,23 +173,26 @@ def median(values):
     return statistics.median(vals) if vals else None
 
 
-def aggregate(name: str, entry: dict, runs: list[dict], timeout_ms: int) -> dict:
+def aggregate_release(name: str, entry: dict, runs: list[dict], timeout_ms: int) -> dict:
+    """Aggregate ONLY the release-CLI runs (probe runs excluded).
+
+    Keeping release and probe aggregates separate avoids mixing the
+    instrumented build's wall/conflict numbers into Table 1 (which must be
+    release-only, integer medians over 3 runs).
+    """
     walls = [r["wall_ms"] for r in runs]
     conflicts = [r["conflicts"] for r in runs]
     statuses = [r["status"] for r in runs]
     solved = all(s in ("sat", "unsat") for s in statuses)
     # PAR-2 per instance at this timeout: solved -> wall seconds, else 2*timeout.
-    par2_s = (
-        (median(walls) / 1000.0)
-        if solved
-        else (2.0 * timeout_ms / 1000.0)
-    )
-    agg = {
+    par2_s = (median(walls) / 1000.0) if solved else (2.0 * timeout_ms / 1000.0)
+    return {
         "name": name,
         "sha256": entry["sha256"],
         "bytes": entry["bytes"],
         "variables": entry.get("variables"),
         "clauses": entry.get("clauses"),
+        "runs": len(runs),
         "statuses": statuses,
         "wall_ms_median": round(median(walls), 3) if median(walls) is not None else None,
         "wall_ms_min": round(min(walls), 3),
@@ -199,6 +202,7 @@ def aggregate(name: str, entry: dict, runs: list[dict], timeout_ms: int) -> dict
         "decisions_median": median([r["decisions"] for r in runs]),
         "restarts_median": median([r["restarts"] for r in runs]),
         "peak_rss_kb_median": median([r["peak_rss_kb"] for r in runs]),
+        "peak_learnt_clauses_median": median([r["peak_learnt_clauses"] for r in runs]),
         "conflicts_per_s": round(
             (median(conflicts) / (median(walls) / 1000.0)), 1
         )
@@ -206,21 +210,28 @@ def aggregate(name: str, entry: dict, runs: list[dict], timeout_ms: int) -> dict
         else None,
         "par2_s": round(par2_s, 3),
     }
-    # Aggregate probe counters if present (median across runs that carry PROF).
+
+
+def aggregate_probe(runs: list[dict]) -> dict:
+    """Aggregate ONLY the instrumented-probe runs (median over its repetitions)."""
     profs = [r["prof"] for r in runs if "prof" in r]
-    if profs:
-        keys = sorted(profs[0].keys())
-        prof_med = {}
-        for k in keys:
-            prof_med[k] = median([p.get(k) for p in profs])
-        agg["prof_median"] = prof_med
-        # Real implication / watch-visit rates (µs-based denominators).
-        if median(walls):
-            secs = median(walls) / 1000.0
-            if prof_med.get("implications"):
-                agg["implications_per_s"] = round(prof_med["implications"] / secs, 1)
-            if prof_med.get("watch_visits"):
-                agg["watch_visits_per_s"] = round(prof_med["watch_visits"] / secs, 1)
+    if not profs:
+        return {}
+    keys = sorted(profs[0].keys())
+    prof_med = {k: median([p.get(k) for p in profs]) for k in keys}
+    walls = [r["wall_ms"] for r in runs]
+    secs = (median(walls) / 1000.0) if median(walls) else None
+    agg = {
+        "runs": len(profs),
+        "wall_ms_median": round(median(walls), 3) if median(walls) else None,
+        "conflicts_median": median([r["conflicts"] for r in runs]),
+        "prof_median": prof_med,
+    }
+    if secs:
+        if prof_med.get("implications"):
+            agg["implications_per_s"] = round(prof_med["implications"] / secs, 1)
+        if prof_med.get("watch_visits"):
+            agg["watch_visits_per_s"] = round(prof_med["watch_visits"] / secs, 1)
     return agg
 
 
@@ -341,23 +352,41 @@ def render_table(summary: dict) -> str:
             f"{fmt(a['wall_ms_median'])} | {fmt(a['conflicts_per_s'])} | "
             f"{fmt(a['peak_rss_kb_median'])} | {fmt(a['par2_s'])} |"
         )
-    if any("prof_median" in a for a in summary["instances"]):
-        lines.append("\n## Probe (instrumented) phase split\n")
+    if any(a.get("probe") for a in summary["instances"]):
+        lines.append("\n## Probe (instrumented) phase split (probe runs only)\n")
         lines.append(
-            "| instance | propagate_ms | analyze_ms | minimize_ms | reduce_ms | "
-            "cancel_ms | watch_visits | repl_scan | implications |"
+            "| instance | probe_wall_ms | propagate_ms | analyze_ms | minimize_ms | "
+            "reduce_ms | cancel_ms | watch_visits | repl_scan | implications | "
+            "watch_appends | watch_grows | cancel_calls |"
         )
-        lines.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        lines.append(
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: "
+            "| ---: | ---: | ---: |"
+        )
         for a in summary["instances"]:
-            p = a.get("prof_median")
+            probe = a.get("probe") or {}
+            p = probe.get("prof_median")
             if not p:
                 continue
             lines.append(
-                f"| {a['name']} | {p.get('propagate_us',0)/1000:.1f} | "
+                f"| {a['name']} | {fmt(probe.get('wall_ms_median'))} | "
+                f"{p.get('propagate_us',0)/1000:.1f} | "
                 f"{p.get('analyze_us',0)/1000:.1f} | {p.get('minimize_us',0)/1000:.1f} | "
                 f"{p.get('reduce_us',0)/1000:.1f} | {p.get('cancel_us',0)/1000:.1f} | "
                 f"{fmt(p.get('watch_visits'))} | {fmt(p.get('repl_scan'))} | "
-                f"{fmt(p.get('implications'))} |"
+                f"{fmt(p.get('implications'))} | {fmt(p.get('watch_appends'))} | "
+                f"{fmt(p.get('watch_grows'))} | {fmt(p.get('cancel_calls'))} |"
+            )
+    if any(a.get("floor_wall_ms_median") is not None for a in summary["instances"]):
+        lines.append("\n## Parse / preprocess / startup floor (release, budget=0)\n")
+        lines.append("| instance | floor_ms_median | floor_ms_runs |")
+        lines.append("| --- | ---: | --- |")
+        for a in summary["instances"]:
+            if a.get("floor_wall_ms_median") is None:
+                continue
+            runs_str = " / ".join(f"{x:.1f}" for x in a.get("floor_runs", []))
+            lines.append(
+                f"| {a['name']} | {fmt(a['floor_wall_ms_median'])} | {runs_str} |"
             )
     ms = summary.get("minisat")
     if ms is not None:
@@ -440,12 +469,13 @@ def main(argv=None) -> int:
     for name in TARGETS:
         entry = entries[name]
         path = paths[name]
-        runs = []
+        release_runs = []
+        probe_runs = []
         for rep in range(1, args.reps + 1):
             rec = run_once(args.cli, path, args.budget, args.timeout_ms)
             rec["rep"] = rep
             rec["instance"] = name
-            runs.append(rec)
+            release_runs.append(rec)
             (args.out_dir / f"{name}.run{rep}.json").write_text(
                 json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8"
             )
@@ -456,14 +486,31 @@ def main(argv=None) -> int:
                 prec["rep"] = rep
                 prec["instance"] = name
                 prec["engine"] = "probe"
-                runs.append(prec)
+                probe_runs.append(prec)
                 (args.out_dir / f"{name}.probe{rep}.json").write_text(
                     json.dumps(prec, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
-        agg = aggregate(name, entry, runs, args.timeout_ms)
+        # Parse/preprocess/startup floor: budget=0 still parses + preprocesses
+        # + does root propagation, so its wall time is the non-search baseline.
+        floor_runs = []
+        for rep in range(1, args.reps + 1):
+            frec = run_once(args.cli, path, 0, args.timeout_ms)
+            frec["rep"] = rep
+            frec["instance"] = name
+            frec["budget"] = 0
+            floor_runs.append(frec)
+            (args.out_dir / f"{name}.floor{rep}.json").write_text(
+                json.dumps(frec, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        # Table 1 is release-only; the instrumented build is reported separately.
+        agg = aggregate_release(name, entry, release_runs, args.timeout_ms)
+        agg["floor_wall_ms_median"] = median([f["wall_ms"] for f in floor_runs])
+        agg["floor_runs"] = [round(f["wall_ms"], 3) for f in floor_runs]
+        if probe_runs:
+            agg["probe"] = aggregate_probe(probe_runs)
         summary["instances"].append(agg)
         print(
-            f"[run] {name}: status={agg['statuses']} "
+            f"[run] {name}: release status={agg['statuses']} "
             f"conflicts={agg['conflicts_median']} wall_ms={agg['wall_ms_median']}",
             file=sys.stderr,
         )
