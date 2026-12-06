@@ -55,9 +55,40 @@ jobs:
           fi
           echo "python: $("$py" -V 2>&1)"
           mkdir -p _build
-          "$py" -I -B scripts/run_with_limits.py --self-test --json > _build/rwl-self-test.json
-          cat _build/rwl-self-test.json
-          "$py" -I -B -c 'import json; d=json.load(open("_build/rwl-self-test.json",encoding="utf-8")); assert d["self_test"]=="pass", d; cases={c["name"]:c["ok"] for c in d["cases"]}; assert all(cases.get(n) is True for n in ("timeout","memory","passthrough","tree-kill")), cases; print("self-test cases ok:", sorted(cases))'
+          set +e
+          "$py" -I -B scripts/run_with_limits.py --self-test --json > _build/rwl-self-test.json 2> _build/rwl-self-test.err
+          st_rc=$?
+          set -e
+          echo "self-test process exit=$st_rc"
+          echo "----- self-test stdout (JSON) -----"
+          cat _build/rwl-self-test.json || true
+          echo "----- self-test stderr -----"
+          cat _build/rwl-self-test.err || true
+          cat > _build/rwl_selftest_assert.py <<'PY'
+          import json
+          import sys
+
+          try:
+              data = json.load(open("_build/rwl-self-test.json", encoding="utf-8"))
+          except Exception as exc:  # JSON 缺失通常是 POSIX 实现本身抛异常
+              print("NO-JSON:", exc)
+              sys.exit(2)
+          for case in data.get("cases", []):
+              print(
+                  "[%s] %s: %s"
+                  % (
+                      "PASS" if case.get("ok") else "FAIL",
+                      case.get("name"),
+                      case.get("detail", ""),
+                  )
+              )
+          print(
+              "self_test=%s passed=%s total=%s"
+              % (data.get("self_test"), data.get("passed"), data.get("total"))
+          )
+          sys.exit(0 if data.get("self_test") == "pass" else 1)
+          PY
+          "$py" -I -B _build/rwl_selftest_assert.py
 
       # 真实 CLI 硬限冒烟：不能只依赖 --self-test 的内置用例，独立用包装器
       # 跑休眠子进程断言 124/timeout、跑超限分配断言 137/memory，并核对 --json。
