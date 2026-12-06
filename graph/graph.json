@@ -1,0 +1,1134 @@
+{
+  "project": "quiescent",
+  "arch": "docs/arch.md",
+  "nodes": [
+    {
+      "id": "R0",
+      "title": "quiescent 工业化推进",
+      "type": "root",
+      "status": "doing",
+      "goal": "把 0.4.0 求解器推进到可嵌入、可验收、可发布、可运维的 1.0 组件",
+      "contract": "",
+      "files": [],
+      "readonly": [
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "docs/ROADMAP.md"
+      ],
+      "deps": [],
+      "accept": "",
+      "commit": "",
+      "note": "结构节点；1.0 判据尚未全部满足，保持 doing。当前发布 0.9.1，阻塞见 docs/RELEASE-1.0-AUDIT.md 第 7 节。",
+      "parent": null
+    },
+    {
+      "id": "G-REL",
+      "title": "发布与版本工程",
+      "type": "group",
+      "status": "done",
+      "goal": "把已完成能力固化为可复现、可发布、可消费的版本",
+      "contract": "",
+      "files": [],
+      "readonly": [
+        "docs/arch.md"
+      ],
+      "deps": [
+        "R0"
+      ],
+      "accept": "",
+      "commit": "c086bad",
+      "note": "结构分组，不单独交付。",
+      "parent": "R0"
+    },
+    {
+      "id": "G-TRUST",
+      "title": "可信性与证书",
+      "type": "group",
+      "status": "done",
+      "goal": "让 SAT 模型与 UNSAT 结论都能被第三方独立复核",
+      "contract": "",
+      "files": [],
+      "readonly": [
+        "docs/arch.md"
+      ],
+      "deps": [
+        "R0"
+      ],
+      "accept": "",
+      "commit": "c086bad",
+      "note": "结构分组，不单独交付。",
+      "parent": "R0"
+    },
+    {
+      "id": "G-PERF",
+      "title": "性能与工业实例",
+      "type": "group",
+      "status": "doing",
+      "goal": "在公开工业实例上把 UNKNOWN 压下去，并让结论可度量",
+      "contract": "",
+      "files": [],
+      "readonly": [
+        "docs/arch.md"
+      ],
+      "deps": [
+        "R0"
+      ],
+      "accept": "",
+      "commit": "c086bad",
+      "note": "结构分组；PERF-09 仍为 align，工业 solved 22/119 与 MiniSat22 27/119 的差距未关闭。",
+      "parent": "R0"
+    },
+    {
+      "id": "G-OPS",
+      "title": "可运维与质量",
+      "type": "group",
+      "status": "done",
+      "goal": "让确定性、错误分类、回归覆盖与性能门禁进入 CI",
+      "contract": "",
+      "files": [],
+      "readonly": [
+        "docs/arch.md"
+      ],
+      "deps": [
+        "R0"
+      ],
+      "accept": "",
+      "commit": "c086bad",
+      "note": "结构分组，不单独交付。",
+      "parent": "R0"
+    },
+    {
+      "id": "G-ADOPT",
+      "title": "集成与交付",
+      "type": "group",
+      "status": "doing",
+      "goal": "让第三方按文档完成集成、验收与发布消费",
+      "contract": "",
+      "files": [],
+      "readonly": [
+        "docs/arch.md"
+      ],
+      "deps": [
+        "R0"
+      ],
+      "accept": "",
+      "commit": "c086bad",
+      "note": "结构分组；ADOPT-05 待决策，1.0 放行条件未定。",
+      "parent": "R0"
+    },
+    {
+      "id": "REL-01",
+      "title": "固化 0.4.0 基线并打标签",
+      "type": "task",
+      "status": "done",
+      "goal": "把当前 0.4.0 工作区提交为干净基线并创建 annotated tag v0.4.0",
+      "contract": "1. 提交当前工作区全部 0.4.0 改动，不改变任何功能行为；提交信息遵循 Conventional Commits。\n2. moon.mod 的 version 保持 0.4.0；CHANGELOG 将已实现内容归入 [0.4.0]，[Unreleased] 清空。\n3. 创建指向该提交的 annotated tag v0.4.0。\n4. graph/ 目录不纳入本节点提交，由主代理单独维护；docs/arch.md 作为架构依据随基线提交。",
+      "files": [
+        "CHANGELOG.md",
+        "moon.mod",
+        "docs/arch.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "README.md",
+        "docs/ROADMAP.md",
+        "src/solver.mbt",
+        "src/incremental.mbt",
+        "src/preprocess.mbt",
+        "scripts/bench_public.py"
+      ],
+      "deps": [],
+      "accept": "test -z \"$(git status --porcelain -- . ':!graph')\" && git rev-parse --verify v0.4.0 && moon test --target native",
+      "commit": "acda89e0ba69582af4e32dcd5776185a4b1d5e2d",
+      "note": "独立复核过：89 文件与 baseline 逐项一致，tag v0.4.0 为 annotated 且指向 acda89e，120/120 测试通过，工作区排除 graph/ 后干净。主代理抽查一致。证据 _build/graph-evidence/REL-01/。",
+      "parent": "G-REL"
+    },
+    {
+      "id": "REL-02",
+      "title": "tag 触发发布流水线",
+      "type": "task",
+      "status": "done",
+      "goal": "新增 tag 触发的发布流水线，产出可校验的 native/wasm 构件",
+      "contract": "1. 新增 .github/workflows/release.yml，触发条件为 push tags v*，permissions 为 contents: read，所有 uses 固定 40 位 SHA 并复用 ci.yml。\n2. 校验 tag 与 moon.mod 的 version 一致；执行 moon check --deny-warn、moon test --target native、release 构建 native 与 wasm-gc。\n3. 产出 native CLI、wasm 与 SHA256SUMS；native 冒烟 --version 退出 0、solve examples/formula.cnf 退出 20；打包为 quiescent-${GITHUB_REF_NAME}.tar.gz（native 权限 755），上传 tarball 与 SHA256SUMS；不执行 moon publish，不创建 release。\n4. 新增 scripts/check_release_workflow.py 静态校验触发、permissions、SHA 固定、版本步骤、四项 moon 命令、SHA256SUMS、native 冒烟、tar 打包与上传路径，失败退出 1。\n5. 不改变运行时行为与版本号。",
+      "files": [
+        ".github/workflows/release.yml",
+        "scripts/check_release_workflow.py"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "moon.mod",
+        ".github/workflows/ci.yml",
+        "CHANGELOG.md"
+      ],
+      "deps": [
+        "REL-01"
+      ],
+      "accept": "python -I -B scripts/check_release_workflow.py .github/workflows/release.yml",
+      "commit": "132f8aea4ff32e905647e2a98b406fd21a16e737",
+      "note": "独立复核过：提交 132f8ae（2 文件），静态检查 10/10，YAML 有效；独立复现 tar 打包与解包，quiescent 权限 rwxr-xr-x，--version 退出 0，solve 退出 20，sha256sum -c 两项 OK，wasm 通过 WebAssembly.validate；四种负向变异均退出 1；120/120 测试通过。限制：未在 GitHub-hosted Actions 实跑，仅本地复现；release.yml 使用 version: latest。下游 REL-03 可派发。证据 _build/graph-evidence/REL-02/、_build/rel02-review/。",
+      "parent": "REL-01"
+    },
+    {
+      "id": "REL-03",
+      "title": "mooncakes 发布与消费验证",
+      "type": "task",
+      "status": "done",
+      "goal": "发布 0.4.0 到 mooncakes，并用干净消费项目验证安装与求解",
+      "contract": "1. moon publish --dry-run 通过后执行 moon publish，版本为 0.4.0。\n2. 在仓库外创建空目录，moon.mod 依赖 soehi/quiescent 0.4.0，moon build 成功并运行一次 SAT 与一次 UNSAT 求解。\n3. README 与 docs/INTEGRATION.md 增加安装命令与最小消费示例。\n4. scripts/quickstart_consumer.sh 可重复执行，缓存与工作目录可配置，失败时打印命令与 stderr。",
+      "files": [
+        "README.md",
+        "docs/INTEGRATION.md",
+        "scripts/quickstart_consumer.sh"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "moon.mod",
+        "src/pkg.generated.mbti"
+      ],
+      "deps": [
+        "REL-02"
+      ],
+      "accept": "bash scripts/quickstart_consumer.sh",
+      "commit": "49b77b4",
+      "note": "已 done：cad907f + 49b77b4；0.4.0 发布、quickstart 可重复、失败回显命令。",
+      "parent": "REL-02"
+    },
+    {
+      "id": "REL-04",
+      "title": "公开 API 冻结与 SemVer 政策",
+      "type": "task",
+      "status": "done",
+      "goal": "以 0.4.0 公开面建立可提交的 API 基线，并写入 1.x 兼容与弃用政策",
+      "contract": "1. 执行 moon info 生成 src/pkg.generated.mbti；docs/api-baseline.txt 记录 soehi/quiescent/src 的全部 pub 符号与完整签名。\n2. scripts/check_api.py 对比当前 mbti 与基线，出现新增、删除或签名变化时退出 1 并打印差异；--update 显式更新基线。\n3. README 写明 SemVer 承诺：1.x 不删除公开符号、不修改签名；弃用至少保留一个 minor 周期并给出替代。\n4. .github/workflows/ci.yml 增加 API 基线检查步骤。\n5. 不改变任何运行时行为。",
+      "files": [
+        "docs/api-baseline.txt",
+        "scripts/check_api.py",
+        "README.md",
+        ".github/workflows/ci.yml"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "src/pkg.generated.mbti",
+        "src/types.mbt",
+        "docs/ROADMAP.md"
+      ],
+      "deps": [
+        "REL-01"
+      ],
+      "accept": "moon info && python -I -B scripts/check_api.py --check",
+      "commit": "598cbbacfde201a912bfeaff5b63c1c2846cca82",
+      "note": "独立复核过：4 文件提交 598cbba，基线 154 行/54 个 pub 与 moon info 规范化后完全一致，默认/负向/缺失基线退出码 0/1/2，README 六项 SemVer 承诺齐全，CI 步骤合法且无新增 action，120/120 测试通过。非阻断观察：README 对 CI 的措辞、--baseline 相对路径按 cwd、PyYAML 把 on 解析为布尔键。下游 REL-05、OPS-04 可派发。证据 _build/graph-evidence/REL-04/。",
+      "parent": "REL-01"
+    },
+    {
+      "id": "REL-05",
+      "title": "公开 API 与错误路径文档全覆盖",
+      "type": "task",
+      "status": "done",
+      "goal": "让 docs/API.md 覆盖基线中的每个公开符号与全部错误语义",
+      "contract": "1. docs/API.md 为基线中每个符号写一节：用途、参数、返回值、错误/Unknown 语义、最小示例。\n2. 覆盖 ParseError、Failure、Unknown(reason) 与 CLI 退出码 0/1/2/10/20 的映射。\n3. scripts/check_docs_coverage.py 解析基线符号与 docs/API.md，缺失即退出 1。\n4. docs/INTEGRATION.md 链接 docs/API.md，删除与 API.md 重复但不完整的契约表。",
+      "files": [
+        "docs/API.md",
+        "scripts/check_docs_coverage.py",
+        "docs/INTEGRATION.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "docs/api-baseline.txt",
+        "src/pkg.generated.mbti"
+      ],
+      "deps": [
+        "REL-04"
+      ],
+      "accept": "python -I -B scripts/check_docs_coverage.py --baseline docs/api-baseline.txt --docs docs/API.md",
+      "commit": "ecd992e",
+      "note": "独立复核过 f144dc2：3 文件、54/54 小节、签名逐字一致、0 duplicate/empty、INTEGRATION 仅加链接并删重复表、8 个高风险符号抽查通过。收口 ecd992e：satisfies 非法子句越界风险、format_dimacs 空 CNF 头、solve_without_proof 负预算先抛 ParseError 三处措辞修正；主代理复验 54/54。直接下游 ADOPT-03。证据 _build/graph-evidence/REL-05/。",
+      "parent": "REL-04"
+    },
+    {
+      "id": "REL-06",
+      "title": "发布 0.5.0 性能与运维版本",
+      "type": "task",
+      "status": "done",
+      "goal": "把性能、证书与 CI 改进收口为 0.5.0，并发布与打标签",
+      "contract": "1. moon.mod 升到 0.5.0；CHANGELOG 新增 [0.5.0]，汇总 EMA、证书矩阵、性能门禁、119 实例、确定性/fuzz/API 文档等变更与兼容性说明。\n2. 同步当前版本引用：README/README.mbt/docs/INTEGRATION/docs/arch/ARCHITECTURE/docs/CERTIFICATES/docs/API、两个 quickstart 默认版本；保留历史 0.4.0 记录与基准日期。\n3. moon publish --dry-run 通过后执行 moon publish 0.5.0；创建 annotated tag v0.5.0 并推送。\n4. 发布前跑 moon test 三目标、证书矩阵、bench_gate --limit 10、quickstart；发布后用 registry 0.5.0 跑 quickstart。\n5. 推送 tag 后触发 release.yml，记录真实 run ID/结论；若 Linux wasm link-core 失败，报告并修复，不要改写为通过。\n6. 不发布正式 1.0.0；不改变 API 基线（0.5.0 已包含 EMA 基线）。",
+      "files": [
+        "moon.mod",
+        "CHANGELOG.md",
+        "README.md",
+        "README.mbt.md",
+        "docs/INTEGRATION.md",
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "docs/CERTIFICATES.md",
+        "docs/API.md",
+        "scripts/quickstart.sh",
+        "scripts/quickstart_consumer.sh",
+        "cmd/main/main.mbt",
+        "docs/ERRORS.md",
+        "docs/api-coverage.md",
+        ".github/workflows/release.yml",
+        "cmd/wasm_smoke/moon.pkg",
+        "cmd/wasm_smoke/main.mbt"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "docs/ROADMAP.md",
+        "docs/CERTIFICATES.md",
+        "docs/bench-baseline.json"
+      ],
+      "deps": [
+        "REL-03",
+        "REL-05",
+        "PERF-04",
+        "TRUST-02",
+        "OPS-06"
+      ],
+      "accept": "moon publish --dry-run && moon test --target native && python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json --manifest examples/bench/industrial/manifest.json --tolerance 0.05 --limit 10 && git rev-parse --verify v0.5.0",
+      "commit": "7c738ff",
+      "note": "0.5.0 已发布：registry latest 0.5.0、tag 7c738ff；CI/Certificates/Fuzz/Release 全绿。",
+      "parent": "REL-05"
+    },
+    {
+      "id": "TRUST-01",
+      "title": "第三方检查器接入证书流程",
+      "type": "task",
+      "status": "done",
+      "goal": "用 drat-trim 与 dratify 独立验证 UNSAT 证书，并纳入 Linux CI",
+      "contract": "1. scripts/verify_certificates.py 支持 --checker internal|dratify|drat-trim、--instance 与 --matrix；负责生成证书、校验退出码、调用检查器并汇总结果。\n2. .github/workflows/certificates.yml 在 Linux 构建固定 commit 的 drat-trim，验证 php_7_6、php_8_7 加单元变体、formula.cnf 三类 UNSAT 证书。\n3. docs/CERTIFICATES.md 记录检查器版本/commit、生成与验证命令、通过证据。\n4. 超时或 UNKNOWN 不得产生有效证书；检查失败时脚本非零退出。",
+      "files": [
+        "scripts/verify_certificates.py",
+        ".github/workflows/certificates.yml",
+        "docs/CERTIFICATES.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/check_drup.py",
+        "src/drup.mbt",
+        "examples/bench/php_7_6.cnf",
+        "examples/bench/industrial/php/php_8_7.cnf"
+      ],
+      "deps": [],
+      "accept": "python -I -B scripts/verify_certificates.py --checker internal --instance examples/bench/php_7_6.cnf",
+      "commit": "7458631b086985b6c2cfcb1063812e3c59007c71",
+      "note": "独立复核过：提交 7458631（3 文件，846 插入），internal 4/4（formula、php_7_6、php_8_7、unit），drat-trim 本地 3/3 的 10 份日志均含 s VERIFIED；截断证书退出 1、缺检查器退出 2、SAT 默认 expected=unsat 退出 1、budget 0 php_7_6 退出 1 且无证书、budget 0 formula 退出 20；120/120 测试通过；YAML 有效且 SHA 与 ci.yml 一致。限制：GitHub Actions 未实跑，formula 的 drat-trim 仅进入 CI 矩阵、本地未验证。直接下游 TRUST-02、ADOPT-01。证据 _build/graph-evidence/TRUST-01/。",
+      "parent": "G-TRUST"
+    },
+    {
+      "id": "TRUST-02",
+      "title": "证书矩阵与负向测试",
+      "type": "task",
+      "status": "done",
+      "goal": "证书验收覆盖预处理、学习库删除、单元、超时截断与伪造",
+      "contract": "1. scripts/cert_matrix.json 列出至少 6 个用例：php_7_6 基线、php_8_7 加单元、max_learnts=100 删除变体、bounded_preprocess 拒绝、timeout 截断拒绝、SAT 不产证书、伪造证书拒绝。\n2. verify_certificates.py 支持 --matrix，逐项比对预期退出码与检查器结论。\n3. certificates.yml 使用同一矩阵，Linux 上至少跑 drat-trim 的正向用例。\n4. 任一用例结果与预期不符即非零退出。",
+      "files": [
+        "scripts/cert_matrix.json",
+        "scripts/verify_certificates.py",
+        ".github/workflows/certificates.yml",
+        "docs/CERTIFICATES.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/check_drup.py",
+        "docs/CERTIFICATES.md"
+      ],
+      "deps": [
+        "TRUST-01"
+      ],
+      "accept": "python -I -B scripts/verify_certificates.py --checker internal --matrix scripts/cert_matrix.json",
+      "commit": "79059b4842ab726a89d8152e156bec584069c815",
+      "note": "独立复核过：提交 79059b4（4 文件），internal 9/9（4 正向 + 5 负向），max_learnts=100 证明 14909 additions/14808 deletions；drat-trim 日志 4 PASS/5 SKIP，四项均 s VERIFIED；负向对抗测试（错误 expected_exit、SAT 当 UNSAT、意外证书、无删除行、forged）均 fail-closed；旧矩阵 4/4 兼容；120/120 测试。非阻断偏差：矛盾配置 expected=unsat+expected_exit=10 返回 usage error 2 而非 1；GitHub Actions 未实跑。直接下游 REL-06、ADOPT-02。证据 _build/graph-evidence/TRUST-02/。",
+      "parent": "TRUST-01"
+    },
+    {
+      "id": "PERF-01",
+      "title": "工业实例集扩展到 100 个以上",
+      "type": "task",
+      "status": "done",
+      "goal": "把公开工业基准扩展到至少 100 个、跨 2018-2024 赛道的实例，并固定来源与哈希",
+      "contract": "1. scripts/sat_competition_manifest.json 至少 100 条，字段为 gbd_id、name、bytes、sha256、track、year，gbd_id 与 sha256 均唯一。\n2. fetch_industrial.py 增加 --list（输出 {count, instances} JSON）与 --verify-only；下载缓存到仓库外，SHA-256 不符即失败。\n3. 新实例允许不可解，只要求来源可追溯、哈希可复验、赛道与年份可分组。\n4. 不在此节点更新基准报告。",
+      "files": [
+        "scripts/sat_competition_manifest.json",
+        "scripts/fetch_industrial.py"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md"
+      ],
+      "deps": [],
+      "accept": "python -I -B scripts/fetch_industrial.py --list | python -c \"import json,sys; d=json.load(sys.stdin); assert d['count']>=100 and len({e['sha256'] for e in d['instances']})==d['count']\"",
+      "commit": "529e234",
+      "note": "独立复核过 afa8b0b：119 条、id/sha 全唯一、六字段完整、67 条新增全部缓存重算匹配、--list 纯 JSON、缓存跨盘、缺缓存 exit 1、仓库内 exit 2、函数级 SHA mismatch。收口 529e234：同目录临时文件 + os.replace 原子写，--verify-only 不再创建缺失目录；主代理重跑 119/67/缺缓存/仓库内四路径均通过。无直接下游。证据 _build/graph-evidence/PERF-01/。",
+      "parent": "G-PERF"
+    },
+    {
+      "id": "PERF-02",
+      "title": "基准 runner 分赛道与自检",
+      "type": "task",
+      "status": "done",
+      "goal": "让基准 runner 支持分赛道、预算分级、小样本自检与结构化报告",
+      "contract": "1. scripts/bench_public.py 增加 --instance（可重复）、--track、--year、--limit、--timeout（可重复）、--self-test；保留 --manifest、--budget、--json、--markdown。\n2. JSON 输出含 schema_version、machine、toolchain、instances[] 与 summary（SAT/UNSAT/UNKNOWN/timeout、PAR-2、总冲突）。\n3. Markdown 报告按赛道分组，未决与超时如实保留，不剔除实例。\n4. --cli 可省略，按 bench_solver.py 的规则自动定位 native release CLI。\n5. 不改变求解器行为。",
+      "files": [
+        "scripts/bench_public.py",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_matrix.py",
+        "scripts/fetch_industrial.py"
+      ],
+      "deps": [
+        "PERF-01"
+      ],
+      "accept": "moon build --target native --release && python -I -B scripts/bench_public.py --instance examples/formula.cnf --instance examples/formula_sat.cnf --budget 1000 --timeout 5 --json _build/bench-smoke.json --markdown _build/bench-smoke.md && python -c \"import json; d=json.load(open('_build/bench-smoke.json', encoding='utf-8')); assert d['schema_version'] and len(d['instances'])==2\"",
+      "commit": "8eba332",
+      "note": "执行 1e603a6，收口 8eba332。独立复核 7/7：验收 2 实例 schema_version=1、sat/unsat 各 1、PAR-2>0、deterministic 6/6；多档 1s/5s UNKNOWN 保留、PAR-2 2000/10000ms；filter limit 2 得到 track=coloring/year=unknown 且 SHA 匹配；缺失 CLI 退出 2；self-test PASS；52 行历史表未改。收口：config.command 含 -I -B，PAR-2 口径写入文档，证据重生成。直接下游 PERF-03、PERF-07。证据 _build/graph-evidence/PERF-02/。",
+      "parent": "PERF-01"
+    },
+    {
+      "id": "PERF-03",
+      "title": "确定性 EMA 活动度",
+      "type": "task",
+      "status": "done",
+      "goal": "实现可切换的确定性 EMA 活动度，并量化工业实例收益",
+      "contract": "1. 在 Solver/SearchState 增加私有 ema_alpha，默认 0.0 完全保持现有 VSIDS；0<alpha<=1 时按确定性 EMA 更新活动度，不读墙钟、随机源或哈希迭代顺序。\n2. 公开面最小增量：solve 与 solve_with_drup（实现位于 src/drup.mbt）增加可选 ema_alpha? : Double = 0.0；新增 Solver::set_ema_alpha(self, alpha : Double) -> Unit raise，非法 alpha 抛 ParseError；Statistics 字段不变。\n3. CLI 增加 --ema（默认 alpha 0.1）与可选 --ema-alpha（0<alpha<=1），与 --json/--proof/--drup 兼容；未指定时行为与 0.4.0 完全一致。\n4. src/ema_test.mbt：固定公式下默认与 EMA 结论一致，SAT 模型通过 satisfies，统计可复现，非法 alpha 被拒。\n5. 更新 docs/api-baseline.txt（python scripts/check_api.py --update）、docs/API.md 对应签名/语义、CHANGELOG.md [Unreleased]。\n6. docs/BENCHMARKS.md 记录固定小集 A/B：同实例、同预算、同 timeout，分别报告冲突/墙钟/结论；不得删实例或放宽预算换收益，不得在无收益时宣称提升。\n7. 更新 ARCHITECTURE.md 与 docs/arch.md 中“EMA 未实现”的边界描述为“可选 EMA，默认关闭”；与代码一致。",
+      "files": [
+        "src/solver.mbt",
+        "src/types.mbt",
+        "src/incremental.mbt",
+        "cmd/main/main.mbt",
+        "src/ema_test.mbt",
+        "docs/BENCHMARKS.md",
+        "docs/api-baseline.txt",
+        "docs/API.md",
+        "CHANGELOG.md",
+        "ARCHITECTURE.md",
+        "docs/arch.md",
+        "src/drup.mbt"
+      ],
+      "readonly": [
+        "examples/bench/industrial/manifest.json",
+        "scripts/check_api.py",
+        "scripts/check_docs_coverage.py"
+      ],
+      "deps": [
+        "PERF-02"
+      ],
+      "accept": "moon test --target native && python -I -B scripts/check_api.py --check && python -I -B scripts/check_docs_coverage.py --baseline docs/api-baseline.txt --docs docs/API.md && { moon run cmd/main -- solve --ema examples/bench/php_7_6.cnf; test $? -eq 20; }",
+      "commit": "47ace3737043b0779f62ff8bce53d94bc8407c78",
+      "note": "独立复核过：提交 47ace37（12 文件，351 插入/38 删除）。默认 0.0 走原 VSIDS 且 Statistics 全字段相等；EMA 公式 (1-alpha)*activity+alpha、只按冲突分析顺序、固定总序；solve/solve_without_proof/solve_with_drup 均带 ema_alpha，set_ema_alpha 校验非法值；CLI --ema/--ema-alpha 与 --json/--proof/--drup 组合通过；141/141、API 155、docs 55/55；默认 DRUP 逐字节一致，EMA DRUP 621/398 且 VERIFIED；A/B 保守。直接下游 PERF-04。证据 _build/graph-evidence/PERF-03/。",
+      "parent": "PERF-02"
+    },
+    {
+      "id": "PERF-04",
+      "title": "重启与精简参数固化",
+      "type": "task",
+      "status": "done",
+      "goal": "固化重启、LBD 窗口、max_learnts 与 EMA 参数，并建立性能门禁基线",
+      "contract": "1. scripts/bench_gate.py 读取基线 JSON 与候选结果，按冲突数、结论、SAT 模型复核比较；冲突回归超过 tolerance 或结论变化即退出 1。\n2. 参数扫描覆盖 restart interval、LBD 窗口、max_learnts 与 EMA alpha；选定配置写入源码常量并在文档说明依据。\n3. docs/bench-baseline.json 固定机器、工具链、实例、预算与逐实例统计。\n4. 本地 50 实例与公开工业集均无结论回归，冲突数回归不超过 5%。",
+      "files": [
+        "scripts/bench_gate.py",
+        "docs/bench-baseline.json",
+        "docs/BENCHMARKS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "examples/bench/industrial/manifest.json",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md"
+      ],
+      "deps": [
+        "PERF-03"
+      ],
+      "accept": "python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json --manifest examples/bench/industrial/manifest.json --tolerance 0.05",
+      "commit": "2f99f22",
+      "note": "已 done：0e26d2f + 2f99f22；102 条基线、参数扫描无稳健收益保留默认、tolerance 非有限值退出 2。",
+      "parent": "PERF-03"
+    },
+    {
+      "id": "PERF-05",
+      "title": "搜索期 proof-safe inprocessing",
+      "type": "task",
+      "status": "done",
+      "goal": "在搜索中周期性执行 proof-safe 化简，减少工业 UNSAT 实例的 UNKNOWN",
+      "contract": "1. 新增 Solver::set_inprocessing(self, enable : Bool) -> Unit raise；默认关闭，默认行为逐字段不变。\n2. 启用时在搜索中周期性做 proof-safe 化简：i) 学习子句文字重标记（仅去重/重言，绝不删非冗余文字；子句集不变，DRUP 不变）；ii) 仅在当前决策层=0 且能证明保留可证性时做二元子句精炼；不做任何需要 RAT/DRAT-UP 证明的新增。\n3. 与 DRUP 兼容：--inprocessing --drup 必须生成与默认等价的合法证书；与假设求解、增量求解（add_clause 后）兼容；不修改原句下标破坏原因链。\n4. 测试：启用/默认结论一致；SAT 模型 satisfies；DRUP 证书通过 check_drup；增量追加后仍正确；默认路径统计不变。\n5. 更新 API baseline、API.md（57 符号）、CHANGELOG [Unreleased]、INTEGRATION、arch/ARCHITECTURE、CERTIFICATES；不改版本。\n6. 若化简规则无法在不破坏证明/增量前提下落地，缩小为仅安全子句重标记并记录边界，不得伪造 SAT/UNSAT。",
+      "files": [
+        "src/inprocessing.mbt",
+        "src/solver.mbt",
+        "cmd/main/main.mbt",
+        "src/inprocessing_test.mbt",
+        "docs/api-baseline.txt",
+        "docs/API.md",
+        "CHANGELOG.md",
+        "docs/INTEGRATION.md",
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "docs/CERTIFICATES.md",
+        "src/incremental.mbt",
+        "src/types.mbt",
+        "src/drup.mbt"
+      ],
+      "readonly": [
+        "scripts/check_api.py",
+        "scripts/check_docs_coverage.py",
+        "docs/BENCHMARKS.md",
+        "src/types.mbt"
+      ],
+      "deps": [
+        "PERF-06"
+      ],
+      "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/check_api.py --check && { _build/native/release/build/cmd/main/main.exe solve --inprocessing --drup examples/bench/industrial/php/php_8_7.cnf > _build/inprocessing.drup; rc=$?; test \"$rc\" -eq 20; } && grep -q '^d ' _build/inprocessing.drup && python -I -B scripts/check_drup.py examples/bench/industrial/php/php_8_7.cnf _build/inprocessing.drup",
+      "commit": "a139ab9",
+      "note": "实现与安全契约通过独立复核：默认关闭 A/B 6/6 逐字段一致；php_8_7 --inprocessing --drup 8497 additions/7717 deletions，check_drup VERIFIED 且两次证书 SHA 相同；158/158 测试；API 157/57、文档 57/57、CLI 8/8、fmt 通过；50 个工业实例与 48 个随机 CNF 差分 0 不一致。已知限制：只删根层永久满足/重言学习子句，搜索中性，未减少 UNKNOWN 或冲突（抽样 3 例仍 UNKNOWN，17 例冲突数不变）；二元子句精炼按契约第 6 条回退未实现。目标“减少 UNSAT UNKNOWN”未达成，留给 PERF-09。证据 _build/graph-evidence/PERF-05/{main-review,check}/。",
+      "parent": "PERF-06"
+    },
+    {
+      "id": "PERF-06",
+      "title": "学习库硬内存边界",
+      "type": "task",
+      "status": "done",
+      "goal": "把学习库内存从目标约束变为可承诺的硬边界",
+      "contract": "1. 新增可选 hard_max_learnts? : Int32 = 0（0=关闭；正数=硬上限）到 solve、solve_without_proof、solve_with_drup；新增 Solver::set_hard_max_learnts(self, cap : Int32) -> Unit raise，负数抛 ParseError；CLI 增加 --hard-max-learnts N。\n2. 在加入学习子句前检查：若当前学习库已达硬上限，先执行精简；仍达到上限则返回 Unknown(\"学习库硬上限 ...\")，不再加入新子句。学习库不得因学习子句继续增长；锁定子句计入上限。\n3. 默认 0 必须逐字节保持现有行为：统计、DRUP 证书、增量状态不变。\n4. 测试：php_7_6 上 cap=1 返回 Unknown 且无最终空子句；cap=0 返回 UNSAT 20；cap 足够大返回 20；Solver::set_hard_max_learnts 路径；负数 ParseError。\n5. 更新 API baseline、API.md、CHANGELOG [Unreleased]、INTEGRATION 资源边界、arch/ARCHITECTURE、ERRORS；不改变其他公开语义。\n6. 不发布新版本；主线提交后留给 1.0 线。",
+      "files": [
+        "src/solver.mbt",
+        "src/types.mbt",
+        "src/drup.mbt",
+        "src/incremental.mbt",
+        "cmd/main/main.mbt",
+        "src/hard_limit_test.mbt",
+        "docs/api-baseline.txt",
+        "docs/API.md",
+        "CHANGELOG.md",
+        "docs/INTEGRATION.md",
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "docs/ERRORS.md"
+      ],
+      "readonly": [
+        "scripts/check_api.py",
+        "scripts/check_docs_coverage.py",
+        "docs/BENCHMARKS.md"
+      ],
+      "deps": [
+        "PERF-04"
+      ],
+      "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/check_api.py --check && python -I -B scripts/check_docs_coverage.py --baseline docs/api-baseline.txt --docs docs/API.md && { _build/native/release/build/cmd/main/main.exe solve --hard-max-learnts 1 examples/bench/php_7_6.cnf >/dev/null 2>&1; rc=$?; test \"$rc\" -eq 1; } && { _build/native/release/build/cmd/main/main.exe solve --hard-max-learnts 0 examples/bench/php_7_6.cnf >/dev/null 2>&1; rc=$?; test \"$rc\" -eq 20; }",
+      "commit": "be735b5b5c8dd8442a7a8ffc9f6e1d84e77994a1",
+      "note": "已合入 main：6dcfcaf + be735b5；hard_max_learnts 默认 0，超限先精简再 Unknown；默认 DRUP 与 cap=0 sha256 相同；151/151、API 156、docs 56/56。 2026-12-03 审查修正验收：原 test 0 -eq 1 / test 0 -eq 20 是字面比较恒假，已改为捕获 $? 并复跑整条 accept 通过（151/151、API 156/56 一致、cap=1 退出 1、cap=0 退出 20）；证据 _build/audit-20261203/accepts.json。",
+      "parent": "PERF-04"
+    },
+    {
+      "id": "PERF-07",
+      "title": "大实例吞吐优化",
+      "type": "task",
+      "status": "done",
+      "goal": "基于剖面数据优化传播、watch 布局与 DIMACS 解析的大实例吞吐",
+      "contract": "1. 用 bench_public/bench_gate 对固定 10 实例、budget 100000、timeout 5 建立剖面（冲突、传播、决策、墙钟），定位一个明确热点。\n2. 只在有数据支撑时做一处内部优化，不改变公开 API、结论、确定性或证书。\n3. 运行 bench_gate --limit 10 与完整测试；结论变化或冲突回归>5% 即回退。\n4. 无稳健收益时回退代码，并在 docs/BENCHMARKS.md 记录 no-change 依据。\n5. 版本不变，不发布。",
+      "files": [
+        "docs/BENCHMARKS.md"
+      ],
+      "readonly": [
+        "docs/bench-baseline.json",
+        "scripts/bench_gate.py",
+        "examples/bench/industrial/manifest.json",
+        "docs/arch.md"
+      ],
+      "deps": [
+        "PERF-04"
+      ],
+      "accept": "moon test --target native && python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json --manifest examples/bench/industrial/manifest.json --tolerance 0.05 --limit 10",
+      "commit": "f0dd87241e370308670e80d63129dfd1b6b2749d",
+      "note": "已 done：4ebae7e + f0dd872；no-change，normalize 候选在正式协议无稳健收益已回退；文档修正解析/规范化百分比与 watch 计数。",
+      "parent": "PERF-04"
+    },
+    {
+      "id": "OPS-01",
+      "title": "确定性回归校验",
+      "type": "task",
+      "status": "done",
+      "goal": "用脚本验证同机重复与跨目标运行的结论、模型和统计一致",
+      "contract": "1. scripts/check_determinism.py 对每个实例运行 N 次，比对退出码、JSON result、model 与 stats 全部字段；不一致退出 1。\n2. 支持 --target native|wasm-gc|js，调用 moon test 跑对应目标并记录结果。\n3. docs/DETERMINISM.md 写明承诺范围与例外：deadline、墙钟、RSS、跨平台浮点不承诺。\n4. 不比较墙钟与内存数值。",
+      "files": [
+        "scripts/check_determinism.py",
+        "docs/DETERMINISM.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "src/pkg.generated.mbti",
+        "docs/INTEGRATION.md"
+      ],
+      "deps": [],
+      "accept": "moon build --target native --release && python -I -B scripts/check_determinism.py --runs 3 --instance examples/formula_sat.cnf --instance examples/bench/php_7_6.cnf",
+      "commit": "83126e124ea19b11f0e34a74ded83eb8119e4b6b",
+      "note": "独立复核过：提交 83126e1（2 文件），验收两实例 3/3 一致（formula_sat exit=10 sat、php_7_6 exit=20 unsat），JSON ok=true，model/reason/stats 全比较，peak_rss_kb 排除；负向 model/stats 篡改退出 1，--runs 0/缺实例/缺 CLI 退出 2；native 独立重跑 120/120，wasm-gc/js 证据日志各 120/120；moon check 0。缺口：wasm-gc/js 未由复核算子重跑，缺 node 分支仅代码审阅。直接下游 ADOPT-03。",
+      "parent": "G-OPS"
+    },
+    {
+      "id": "OPS-02",
+      "title": "DIMACS 解析 fuzz",
+      "type": "task",
+      "status": "done",
+      "goal": "用固定种子变异保证畸形 DIMACS 全部归类且无崩溃或挂起",
+      "contract": "1. 新增 scripts/fuzz_dimacs.py，以固定种子对仓库内 CNF 做字节级变异（插入/删除/替换/截断/头部破坏/非法字符），用 subprocess 超时运行 release CLI；退出码只允许 1/2/10/20，崩溃（含 Windows 0xC0000005）或挂起即失败。\n2. 默认 5000 轮；CI smoke 500 轮；失败时保留最小复现到 _build/graph-evidence/OPS-02。\n3. 发现解析器缺陷时，把最小复现写入 src/dimacs_test.mbt，并在 src/dimacs.mbt 修复；修复后 moon test 全量通过。\n4. 新增 .github/workflows/fuzz.yml：PR/push 触发、固定 checkout/setup-moonbit SHA、构建 native release、运行 500 轮。\n5. 语料只来自仓库内 CNF，不下载外部数据；不改变正常输入的解析语义。",
+      "files": [
+        "scripts/fuzz_dimacs.py",
+        "src/dimacs_test.mbt",
+        ".github/workflows/fuzz.yml",
+        ".gitignore"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "examples/formula.cnf",
+        "examples/formula_sat.cnf",
+        "examples/bench/industrial/manifest.json"
+      ],
+      "deps": [
+        "OPS-01"
+      ],
+      "accept": "moon build --target native --release && python -I -B scripts/fuzz_dimacs.py --iterations 2000 --seed 20261202",
+      "commit": "212da18",
+      "note": "独立复核过 d8228e1（4 文件，667 插入；2000 轮 0 异常、8 类变异、包装器 crash/timeout/unexpected-exit 均退出 1、语料越界/非 cnf 退出 2、134/134、fuzz.yml SHA 与主 CI 一致）。收口 212da18：目录语料逐项 resolve(strict=True) + relative_to(ROOT)，符号链接越界实测退出 2。直接下游 ADOPT-03。证据 _build/graph-evidence/OPS-02/。",
+      "parent": "OPS-01"
+    },
+    {
+      "id": "OPS-03",
+      "title": "错误与失败分类契约",
+      "type": "task",
+      "status": "done",
+      "goal": "让 ParseError、Failure、Unknown 与 CLI 退出码的分类可测试、可文档化",
+      "contract": "1. 新增 scripts/check_cli_errors.py，黑盒运行 release CLI，覆盖负 budget、负 timeout、非法选项、缺失文件、畸形 stdin、learnt=true 输入、未知命令、空公式；断言退出码与 stderr 类别。\n2. 新增 src/error_test.mbt，覆盖库层的 ParseError、Failure、Unknown 与 learnt=true/空公式/畸形 DIMACS 边界。\n3. docs/ERRORS.md 给出 ParseError/Failure/Unknown 与退出码 0/1/2/10/20 的映射表、调用方处理建议与已知消息类别。\n4. 新增测试不依赖网络、墙钟或外部缓存；不新增公开 API，不改变现有错误文案以外的行为。",
+      "files": [
+        "src/error_test.mbt",
+        "scripts/check_cli_errors.py",
+        "docs/ERRORS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "cmd/main/main.mbt",
+        "src/types.mbt",
+        "docs/INTEGRATION.md"
+      ],
+      "deps": [
+        "OPS-02"
+      ],
+      "accept": "moon build --target native --release && python -I -B scripts/check_cli_errors.py",
+      "commit": "2ea31b27ffab3ed362ebac6f2989163e7cc33e5c",
+      "note": "独立复核过：提交 2ea31b2（3 文件），8/8 CLI 用例 exit/category 正确，负 budget/timeout 在 CLI 为 Failure/exit 2、库层为 ParseError，learnt=true 在 DIMACS 不可表达且库层覆盖拒绝，空公式 SAT exit 10；库层 6 测试、134/134；文档映射与源码一致；负向改 expected 后 exit 1。直接下游 ADOPT-03。证据 _build/graph-evidence/OPS-03/。",
+      "parent": "OPS-02"
+    },
+    {
+      "id": "OPS-04",
+      "title": "公开入口测试覆盖矩阵",
+      "type": "task",
+      "status": "done",
+      "goal": "确保基线中的每个公开符号至少被一个测试引用，并接入 CI",
+      "contract": "1. scripts/api_test_coverage.py 读取 docs/api-baseline.txt 与 src/*_test.mbt，报告每个 pub 符号的引用状态；缺失即退出 1。\n2. 生成 docs/api-coverage.md 覆盖表并提交。\n3. 新增 .github/workflows/api.yml，在 pull_request 上运行 API 冻结检查与覆盖检查。\n4. 不为凑覆盖添加无断言测试。\n6. 覆盖矩阵暴露的未引用符号必须用 src/api_coverage_test.mbt 的最小行为断言补齐：new_solver 必须实际调用并求解；NQueens、PreprocessResult、ProofStep、Statistics、Sudoku 必须显式标注类型并通过字段/返回值/模式匹配断言；不得只写类型别名或空断言，不得放宽匹配规则。",
+      "files": [
+        "scripts/api_test_coverage.py",
+        "docs/api-coverage.md",
+        ".github/workflows/api.yml",
+        "src/api_coverage_test.mbt"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "docs/api-baseline.txt",
+        "src/pkg.generated.mbti"
+      ],
+      "deps": [
+        "REL-04"
+      ],
+      "accept": "python -I -B scripts/api_test_coverage.py --baseline docs/api-baseline.txt --tests src",
+      "commit": "5c4bf345f91b77a779c12804d3e4224d28597370",
+      "note": "独立复核过：提交 5c4bf34（4 文件），54/54、0 missing；6 个新增测试均实际执行且为真实断言；126/126；api.yml YAML 有效、两个 action SHA 与 ci.yml 一字不差；负向空测试退出 1、无测试文件退出 2（口径差异，非阻断）；多行字符串未剥离但当前 21 个测试文件无此写法。直接下游 ADOPT-03。证据 _build/graph-evidence/OPS-04/。",
+      "parent": "REL-04"
+    },
+    {
+      "id": "OPS-05",
+      "title": "release 模式 native 测试进 CI",
+      "type": "task",
+      "status": "done",
+      "goal": "让 moon test --release --target native 在三平台 CI 稳定通过",
+      "contract": "1. 复现 moonc v1.0.0-rc1 下 moon test --release --target native 的 0xC0000005。\n2. 在隔离环境调查可用 moonc 版本或测试驱动规避方案，不升级全局工具链。\n3. 若找到可用版本/参数，修改 CI 固定并加入 release 模式 native 测试步骤；验收必须真实退出 0。\n4. 若无法，记录外部阻塞、版本与证据，不得把失败改成假通过，也不得删除测试。\n5. 不改运行时/API/版本语义。",
+      "files": [
+        ".github/workflows/ci.yml",
+        "docs/DETERMINISM.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "CHANGELOG.md",
+        "cmd/main/main.mbt"
+      ],
+      "deps": [
+        "OPS-01",
+        "OPS-02",
+        "OPS-03",
+        "OPS-04"
+      ],
+      "accept": "moon test --release --target native",
+      "commit": "8971a96",
+      "note": "独立复核通过：CI 固定 dev 工具链 1.0.0-rc1+3c0520448 + MOONBIT_INSTALL_DEV=1，断言 -dev，新增 release native 测试；run 46888284966 Ubuntu/Windows/macOS 三平台全部 success，release native 151/151。macOS job 重跑后已分配 runner 并通过。证据 _build/graph-evidence/OPS-05/。 交付提交 8971a96。 2026-12-03 审查：默认 stable 工具链的 release native 在本机仍 0xC0000005；隔离 dev 工具链 /d/tmp/moon-dev 下 `/d/tmp/moon-dev/bin/moon.exe test --release --target native` 复验 151/151 通过（_build/audit-20261203/ops05-dev-test.log）。该验收必须用固定 dev 工具链，不能默认 PATH。",
+      "parent": "OPS-03"
+    },
+    {
+      "id": "OPS-06",
+      "title": "性能回归 CI 门禁",
+      "type": "task",
+      "status": "done",
+      "goal": "在 PR 上用固定小实例阻止冲突数与结论回归",
+      "contract": "1. .github/workflows/bench.yml 在 pull_request 上构建 native release，运行 10 个固定本地实例，与 docs/bench-baseline.json 比较。\n2. 冲突数回归超过 5% 或结论变化即失败；墙钟与 RSS 只报告，不设门禁。\n3. 使用 examples/bench/industrial 本地文件，不下载外部实例。\n4. 同一工具链与预算下重复运行统计一致。",
+      "files": [
+        "scripts/bench_gate.py",
+        ".github/workflows/bench.yml"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "examples/bench/industrial/manifest.json"
+      ],
+      "deps": [
+        "PERF-04"
+      ],
+      "accept": "python -I -B scripts/bench_gate.py --baseline docs/bench-baseline.json --manifest examples/bench/industrial/manifest.json --tolerance 0.05 --limit 10",
+      "commit": "0d4bc5a",
+      "note": "独立复核过 d90d587：--limit prefix 一致、0/负数 exit 2、candidate scope、10/10 PASS、负向 641→320 exit 1、结论变化/改善/边界正确、YAML/SHA 一致、141/141。收口 0d4bc5a：CI 写 bench-gate.json 并 always 打印逐实例墙钟，注释明确 RSS 不采集。直接下游 REL-06。证据 _build/graph-evidence/OPS-06/。",
+      "parent": "PERF-04"
+    },
+    {
+      "id": "ADOPT-01",
+      "title": "10 分钟集成演练",
+      "type": "task",
+      "status": "done",
+      "goal": "把第三方从零集成、求解与证书验证压缩到 10 分钟内并可脚本复现",
+      "contract": "1. scripts/quickstart.sh 从空目录创建项目、依赖已发布版本，完成一次 SAT 求解与一次 UNSAT 证书校验，并打印耗时。\n2. 总耗时低于 600 秒；失败步骤打印命令与 stderr。\n3. docs/INTEGRATION.md 开头链接演练脚本与前置条件。\n4. 不依赖仓库内 _build 或未发布的本地路径。",
+      "files": [
+        "scripts/quickstart.sh",
+        "docs/INTEGRATION.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "README.md",
+        "docs/CERTIFICATES.md"
+      ],
+      "deps": [
+        "REL-03",
+        "TRUST-01"
+      ],
+      "accept": "bash scripts/quickstart.sh",
+      "commit": "abe86fe",
+      "note": "独立复核过：提交 abe86fe（2 文件），quickstart 7s，SAT verified 2、UNSAT 2 conflicts、DRUP VERIFIED 2 additions/0 deletions、elapsed_s<600；固定 BASE 两次 0/0 且新增两个 project，sentinel 保留，MOON_HOME 16s，坏版本 127 回显命令；不读 _build、不依赖未发布路径；docs 55/55、moon check 0。直接下游 ADOPT-03。证据 _build/graph-evidence/ADOPT-01/。",
+      "parent": "REL-03"
+    },
+    {
+      "id": "ADOPT-02",
+      "title": "发布声明与实测一致",
+      "type": "task",
+      "status": "done",
+      "goal": "审计所有对外声明，删除无依据的性能与兼容性表述",
+      "contract": "1. 审计 README、README.mbt.md、docs/INTEGRATION.md、ARCHITECTURE.md 中所有性能、规模、兼容性声明，逐条对应 docs 数据或删除。\n2. 明确非工业吞吐竞赛的边界；公开实例结果附机器、工具链、预算与 PAR-2。\n3. scripts/audit_claims.py 检查禁用措辞与必需的口径字段，缺失即退出 1。\n4. docs/GALLERY.md 的示例输出与实际版本一致。",
+      "files": [
+        "README.md",
+        "README.mbt.md",
+        "scripts/audit_claims.py",
+        "docs/GALLERY.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md",
+        "docs/PUBLIC-BENCHMARKS.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "deps": [
+        "PERF-04",
+        "TRUST-02"
+      ],
+      "accept": "python -I -B scripts/audit_claims.py",
+      "commit": "7199d30",
+      "note": "独立复核过 81f7ac0 + 7199d30：README/README.mbt/GALLERY blob 未回退；审计器 c2/c3/e1/transition/single-bu 反例全部正确，否定句通过；5 files 0 violation、ASCII JSON 可解析；141 测试计数；GALLERY PHP(7,6) 641/0 与 12 皇后 stats 一致。直接下游 ADOPT-03。证据 _build/graph-evidence/ADOPT-02/。",
+      "parent": "PERF-04"
+    },
+    {
+      "id": "ADOPT-03",
+      "title": "发布 v0.9.0-rc1 预发布",
+      "type": "task",
+      "status": "done",
+      "goal": "在 MoonBit 1.0 平台闸门前发布 0.9.0-rc1，作为 1.0 前的可发布候选",
+      "contract": "1. moon.mod 升到 0.9.0-rc1；CHANGELOG 新增 [0.9.0-rc1]，保留 0.5.0 历史，汇总 0.5.0 能力与已知限制。\n2. 同步当前版本引用：README/README.mbt/INTEGRATION/arch/ARCHITECTURE/CERTIFICATES/API/ERRORS/两个 quickstart/CLI --version；历史 0.4.0/0.5.0 记录保留。\n3. 跑三目标测试、API 155、docs 55/55、证书矩阵 9/9、bench_gate --limit 10、quickstart（发布前用 0.5.0 验证脚本）。\n4. moon publish --dry-run 通过后发布 0.9.0-rc1；创建 annotated tag v0.9.0-rc1 并推送；release workflow 必须 success。\n5. 发布后用 registry 0.9.0-rc1 跑 quickstart。\n6. 文档明确 OPS-05 编译器 0xC0000005、PERF-05/06/07 未纳入；1.0.0 等 MoonBit 1.0 正式版。不改 API 基线。",
+      "files": [
+        "moon.mod",
+        "CHANGELOG.md",
+        "README.md",
+        "README.mbt.md",
+        "docs/INTEGRATION.md",
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "docs/CERTIFICATES.md",
+        "docs/API.md",
+        "docs/ERRORS.md",
+        "scripts/quickstart.sh",
+        "scripts/quickstart_consumer.sh",
+        "cmd/main/main.mbt",
+        "docs/ROADMAP.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "docs/api-baseline.txt",
+        "docs/CERTIFICATES.md",
+        "docs/ERRORS.md",
+        "docs/DETERMINISM.md"
+      ],
+      "deps": [
+        "REL-05",
+        "REL-06",
+        "OPS-01",
+        "OPS-02",
+        "OPS-03",
+        "OPS-04",
+        "ADOPT-01",
+        "ADOPT-02"
+      ],
+      "accept": "moon publish --dry-run && moon test --target native && git rev-parse --verify v0.9.0-rc1",
+      "commit": "d533c48",
+      "note": "0.9.0-rc1 已发布：registry latest、tag d533c48；CI/Certificates/Fuzz/Release 全绿；quickstart 0.9.0-rc1 10s。1.0.0 仍受 mooncakes major>0 平台闸门阻止。",
+      "parent": "REL-06"
+    },
+    {
+      "id": "PERF-08",
+      "title": "0.9.0-rc1 119 实例全量报告",
+      "type": "task",
+      "status": "done",
+      "goal": "在 0.9.0-rc1 上对 119 个固定实例生成可复现的 status/conflicts/wall/RSS/PAR-2 报告",
+      "contract": "1. 新增 scripts/run_119_report.py：从 scripts/sat_competition_manifest.json 与本地缓存生成绝对路径 manifest，逐实例校验 SHA-256。\n2. 用 bench_public.py 在同一机器、0.9.0-rc1 release CLI、budget=100000、timeout=5s、repetitions=1 上运行全部 119 实例；UNKNOWN/超时不剔除。\n3. 生成 docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md，记录机器/工具链/预算/逐实例 status/conflicts/wall/RSS、PAR-2 与覆盖率；MiniSat 可用则同机对照，不可用则明确 unavailable。\n4. 不伪造数据、不删实例、不把 UNKNOWN 写成通过。",
+      "files": [
+        "scripts/run_119_report.py",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_public.py",
+        "scripts/fetch_industrial.py",
+        "scripts/sat_competition_manifest.json",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL.md",
+        "docs/bench-baseline.json"
+      ],
+      "parent": "PERF-06",
+      "deps": [
+        "PERF-01",
+        "PERF-02",
+        "PERF-04",
+        "PERF-06"
+      ],
+      "accept": "git worktree add --detach _build/rc1-accept v0.9.0-rc1 && moon -C _build/rc1-accept build --target native --release && python -I -B scripts/run_119_report.py --source _build/rc1-accept --budget 100000 --timeout 5 --repetitions 1 --output-dir _build/accept-119 --markdown _build/accept-119/REPORT.md",
+      "commit": "8ebab8f",
+      "note": "独立只读复核通过（写入范围、标签与 CLI 绑定、脚本校验顺序、报告与原始 JSON 一致、计时口径、小样本确定性均过；accept 路径已统一为真实测量 worktree）。候选 v0.9.0-rc1/d533c48；119/119 覆盖，Quiescent 19 SAT/3 UNSAT/96 UNKNOWN/1 watchdog，PAR-2 980.13s；MiniSat22 27 solved、5 error，双方均判定 22/22 一致；UNSAT 证书未验证，单次运行不声称确定性。证据 _build/graph-evidence/PERF-08/。 交付提交 8ebab8f。"
+    },
+    {
+      "id": "TRUST-03",
+      "title": "全量 UNSAT 证书矩阵",
+      "type": "task",
+      "status": "done",
+      "goal": "对 119 实例中所有 UNSAT 结论生成 DRUP 并由 internal + drat-trim 独立验证",
+      "contract": "1. scripts/cert_matrix.json 新增 industrial_unsat 组：119 例报告中的 3 个 UNSAT 实例，记录 name、gbd_id、path、sha256、bytes、expected=unsat、checkers=internal+drat-trim。\n2. scripts/verify_certificates.py 新增 --cache（默认 fetch_industrial.default_cache()），矩阵条目可用 cache_path 指向缓存；求解前校验文件存在、bytes 与 SHA-256，缺失或不匹配显式退出 2，禁止静默跳过；现有矩阵行为不变。\n3. scripts/fetch_industrial.py 新增可重复 --gbd-id，只处理指定实例；默认行为不变。\n4. .github/workflows/certificates.yml 增加工业 UNSAT 作业：用 --gbd-id 下载 3 例到临时缓存，分别用 internal 与 drat-trim 校验；任一步失败必须让作业失败。\n5. 用 v0.9.0-rc1 候选 CLI（--cli _build/graph-evidence/PERF-08/rc1/_build/native/release/build/cmd/main/main.exe）实际生成并校验 3 份证书，记录 additions/deletions、证书字节数与耗时到 docs/CERTIFICATES.md 与 _build/graph-evidence/TRUST-03/。\n6. docs/CERTIFICATES.md 更新矩阵计数（internal 12/12、drat-trim 7/7）、3 个实例名与缓存前提；未校验项不得写成通过。",
+      "files": [
+        "scripts/verify_certificates.py",
+        "scripts/cert_matrix.json",
+        ".github/workflows/certificates.yml",
+        "docs/CERTIFICATES.md",
+        "scripts/fetch_industrial.py"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/sat_competition_manifest.json",
+        "scripts/check_drup.py",
+        "scripts/bench_public.py"
+      ],
+      "parent": "TRUST-02",
+      "deps": [
+        "TRUST-02",
+        "PERF-08"
+      ],
+      "accept": "python -I -B scripts/verify_certificates.py --matrix scripts/cert_matrix.json --checker internal --budget 100000 --timeout 300 --cli _build/graph-evidence/PERF-08/rc1/_build/native/release/build/cmd/main/main.exe && python -I -B scripts/verify_certificates.py --matrix scripts/cert_matrix.json --checker drat-trim --budget 100000 --timeout 300 --cli _build/graph-evidence/PERF-08/rc1/_build/native/release/build/cmd/main/main.exe",
+      "commit": "1571822",
+      "note": "独立复核通过：矩阵 12 条（internal 12/12、drat-trim 7/7），3 个工业条目与固定清单按 gbd_id/path/sha256/bytes 交叉校验；空缓存/坏哈希/坏字节均在求解前退出 2；fetch --gbd-id 默认行为不变（--list 119）；CI 新增 industrial 作业并下载 3 例，超时 180 分钟。hwmcc internal 实测 2362.46s（纯 Python 检查器性能）。风险：GitHub Actions 未实际执行（仅 YAML 静态解析）；证书流程依赖外网缓存；certificates 与 industrial 两个作业各跑一遍完整矩阵，CI 时间约翻倍。证据 _build/graph-evidence/TRUST-03/。"
+    },
+    {
+      "id": "PERF-09",
+      "title": "工业性能差距收敛",
+      "type": "task",
+      "status": "align",
+      "goal": "以 119 全量报告为基线，收敛与成熟求解器的 solved 数与 PAR-2 差距",
+      "contract": "",
+      "files": [
+        "src/solver.mbt",
+        "src/types.mbt",
+        "src/incremental.mbt",
+        "src/drup.mbt",
+        "src/chrono_test.mbt",
+        "docs/BENCHMARKS.md",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_public.py",
+        "scripts/bench_gate.py",
+        "docs/bench-baseline.json"
+      ],
+      "parent": "PERF-08",
+      "deps": [
+        "PERF-08",
+        "PERF-05"
+      ],
+      "accept": "",
+      "commit": "",
+      "note": "ADOPT-05 已决策：必须追平 MiniSat22（≥27/119，PAR-2≤928.98s）。当前 22/119，差 5 个实例：AProVE09-05、AProVE09-07、countbitssrl016、queen8-8-9、mdp-28-14-sat；冲突数为 7.9k–38k 却在 5s 内用尽，单位冲突成本显著高于 MiniSat。先由 PERF-11 定位瓶颈，再按剖面新增优化节点；本节点保持 align 作为总目标。"
+    },
+    {
+      "id": "PERF-10",
+      "title": "等价文字替换（ELS）预处理",
+      "type": "task",
+      "status": "done",
+      "goal": "用 proof-safe 的等价文字替换在搜索前压缩公式，提升 119 固定集的 solved 数",
+      "contract": "1. 在一次性入口（solve / solve_with_assumptions / solve_without_proof / solve_with_drup，经 solve_core）搜索开始前执行等价文字替换：基于二元子句蕴含图求强连通分量，把同一分量内的文字统一替换为编号最小的代表文字；不新增公开 API/CLI 参数，不改增量 Solver 路径（其行为保持不变）。\n2. 证明安全：按 BFS 生成树为每个被替换文字发出 (¬u ∨ rep) 与 (¬rep ∨ u) 的 RUP learn 行；替换后的子句以 RUP 新增并删除原句；重言子句直接删除；check_drup 与 drat-trim 均须通过。\n3. 不变量：SAT 模型映射回原始变量并通过 satisfies；UNKNOWN reason 不变；不新增统计字段；搜索状态（clauses/lbds/watches/reasons/trail）在替换后一致重建。\n4. 测试（src/els_test.mbt）：替换后结论与未替换一致；模型 satisfies；DRUP 通过；增量 Solver 未受影响；确定性一致。\n5. 先 20 例分层 UNKNOWN 筛选（_build/graph-evidence/PERF-09/subset.json），再跑 119 全量（100k/5s/1 次、skip-minisat）：solved ≥24 且已解实例不退化、PAR-2 不超过基线 +2% 才采纳；否则回退并记录 no-change。\n6. 采纳时更新 docs/BENCHMARKS.md 与 119 报告的实验记录，不重写历史数据；候选阶段必须留存测试、DRUP、确定性日志作为证据。",
+      "files": [
+        "src/solver.mbt",
+        "src/preprocess.mbt",
+        "src/types.mbt",
+        "src/drup.mbt",
+        "src/els_test.mbt",
+        "docs/BENCHMARKS.md",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_public.py",
+        "scripts/bench_gate.py",
+        "docs/bench-baseline.json",
+        "docs/api-baseline.txt"
+      ],
+      "parent": "PERF-08",
+      "deps": [
+        "PERF-08",
+        "PERF-05"
+      ],
+      "accept": "moon build --target native --release && moon test --target native && { python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-10/full-final.json --markdown _build/graph-evidence/PERF-10/full-final.md; rc=$?; test $rc -le 1; } && python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/PERF-10/full-final.json",
+      "commit": "fc54575",
+      "note": "复核·PERF-10（opus）通过：候选 ELS 未达 solved≥24 目标，按契约第 5 条回退全部代码，仅保留 docs/BENCHMARKS.md 第 16 节 no-change 证据。节点提交修正为主线实际落盘的 fc54575；候选提交 b59d45d 未合入、不得作为交付证据。"
+    },
+    {
+      "id": "OPS-07",
+      "title": "进程级硬资源边界",
+      "type": "task",
+      "status": "done",
+      "goal": "为 CLI 提供可承诺的进程级墙钟/RSS 硬边界（外部 supervisor），区分协作式 --timeout-ms",
+      "contract": "1. 新增 scripts/run_with_limits.py：`--timeout-ms N`（0 关闭）、`--max-rss-kb N`（0 关闭）、`--json`、`--self-test`，`--` 之后为子命令。执行整个子进程树。\n2. Windows 使用 Job Object：ProcessMemoryLimit 实施 RSS 硬上限，KILL_ON_JOB_CLOSE 保证树清理；墙钟到期 TerminateJobObject。POSIX 使用 setsid + RLIMIT_AS + killpg。分配失败与超时必须显式分类，不得把限制误报成求解结论。\n3. 退出码：124 墙钟到期；137 内存限制触发；其他透传子进程退出码；参数/环境错误 2。--json 输出 status（ok/timeout/memory/error）、exit_code、wall_ms、peak_rss_kb、command。\n4. --self-test 至少覆盖：短超时休眠→124；超限分配→137 或明确 memory；正常命令退出码透传；输出 JSON 自洽。\n5. docs/INTEGRATION.md 增补进程级硬边界用法与限制（仅覆盖被包装进程树、RSS 为 Job/rusage 口径、不替代协作式 --timeout-ms）；docs/ERRORS.md 增加包装器退出码表。\n6. 不改求解器、CLI 或既有退出码契约；Windows 实测，POSIX 实现按源码审查并标注未在本机实测。",
+      "files": [
+        "scripts/run_with_limits.py",
+        "docs/INTEGRATION.md",
+        "docs/ERRORS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "docs/DETERMINISM.md",
+        "cmd/main/main.mbt"
+      ],
+      "parent": "OPS-05",
+      "deps": [
+        "OPS-05"
+      ],
+      "accept": "python -I -B scripts/run_with_limits.py --self-test",
+      "commit": "fa5fd79",
+      "note": "Windows 聚合内存已修并复验：父+子各约 40MiB、上限 50MiB 时 memory/137，上限 120MiB 时 ok 不误报。限制：Windows Popen→Assign 极短竞态；POSIX 仅每进程虚拟内存上限，不约束整树聚合，需 cgroup；POSIX 未在本机实测。"
+    },
+    {
+      "id": "REL-07",
+      "title": "发布 0.9.0 并验证消费链路",
+      "type": "task",
+      "status": "done",
+      "goal": "把 0.9.0-rc1 之后的硬上限、inprocessing、进程资源包装和工业证书矩阵收口为可发布的 0.9.0，并完成注册表消费验证",
+      "contract": "1. moon.mod 版本升到 0.9.0；CHANGELOG 把 Unreleased 归入 [0.9.0]，完整列出硬上限、inprocessing、进程资源包装、工业证书矩阵、watch 表优化与兼容性说明；保留 0.9.0-rc1 历史记录。\n2. 同步 README、README.mbt、docs/INTEGRATION、docs/arch、ARCHITECTURE、docs/API、docs/ERRORS、docs/CERTIFICATES、docs/ROADMAP 和两个 quickstart 的默认版本；不得改写历史基准的版本与日期。\n3. 发布前跑 moon check --deny-warn、native/wasm-gc release/js 三目标测试、check_api --check、moon publish --dry-run；任何一步失败先修复，不得跳过。\n4. 在 origin/main CI 对 ac40c18 全绿后执行 moon publish 发布 0.9.0；创建 annotated tag v0.9.0 并推送，确认 tag 触发的 release.yml 成功，记录真实 run ID。\n5. 用 QUIESCENT_VERSION=0.9.0 运行 scripts/quickstart.sh，从空目录安装注册表版本并完成 SAT、UNSAT 和 DRUP 独立验证，退出码为 0。\n6. 只改版本与文档；不改变公开 API、求解行为、统计、证书语义或 API 基线。",
+      "files": [
+        "moon.mod",
+        "CHANGELOG.md",
+        "README.md",
+        "README.mbt.md",
+        "docs/INTEGRATION.md",
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "docs/API.md",
+        "docs/ERRORS.md",
+        "docs/CERTIFICATES.md",
+        "docs/ROADMAP.md",
+        "docs/api-coverage.md",
+        "scripts/quickstart.sh",
+        "scripts/quickstart_consumer.sh"
+      ],
+      "readonly": [
+        "src",
+        "cmd",
+        "docs/api-baseline.txt",
+        "docs/bench-baseline.json",
+        "docs/BENCHMARKS.md",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md"
+      ],
+      "parent": "REL-06",
+      "deps": [
+        "REL-06",
+        "ADOPT-03",
+        "OPS-07",
+        "TRUST-03"
+      ],
+      "accept": "python -I -B scripts/check_api.py --check && moon test --target native && QUIESCENT_VERSION=0.9.0 bash scripts/quickstart.sh && git rev-parse --verify v0.9.0",
+      "commit": "1497372",
+      "note": "规划代理裁定：契约 2 的缺陷属范围缺口（节点可写文件不含 cmd/），已单独立 REL-08 修复并发布 0.9.1；本节点按发布与消费链路完成收口。发布事实：registry latest_version=0.9.0、annotated tag v0.9.0（52ffe5e→1497372）、release.yml run 47506151198 success、门禁与 quickstart 复跑全绿、src/cmd/api-baseline 无改动。Certificates run 47506151201 为非阻断跟踪项。"
+    },
+    {
+      "id": "REL-08",
+      "title": "修复 CLI 版本自报并发布 0.9.1",
+      "type": "task",
+      "status": "done",
+      "goal": "让 CLI --version 与 moon.mod 一致，并发布补丁版本 0.9.1 覆盖已发布的 0.9.0 自报错误",
+      "contract": "1. 修复 cmd/main/main.mbt 的 --version 输出，使其与 moon.mod 版本同源（单一版本常量或读取 moon.mod），不改变其他 CLI 行为。2. moon.mod 升到 0.9.1；CHANGELOG 新增 [0.9.1]，记录 --version 自报 0.9.0-rc1 的缺陷与修复，并注明 0.9.0 已发布且不可覆盖；保留全部历史条目与日期。3. 同步 README、README.mbt、docs/INTEGRATION、docs/arch、ARCHITECTURE、docs/API、docs/ERRORS、docs/ROADMAP 与两个 quickstart 的默认版本到 0.9.1，不改写历史基准。4. 发布前门禁全绿：moon check --deny-warn、native/wasm-gc release/js 测试、check_api --check、moon publish --dry-run；新增回归：release 构建的 --version 输出等于 moon.mod 版本。5. 推送 main 并确认 CI 全绿后 moon publish 发布 0.9.1；创建 annotated tag v0.9.1 并推送；确认 tag 触发的 release.yml 成功且其日志中 --version 为 0.9.1，记录真实 run ID。6. QUIESCENT_VERSION=0.9.1 运行 scripts/quickstart.sh，从空目录安装注册表 0.9.1，完成 SAT、UNSAT 与 DRUP 独立验证，退出码 0。7. 不改求解行为、公开 API、统计或证书语义；docs/api-baseline.txt 不变；不发布 1.0.0。",
+      "files": [
+        "moon.mod",
+        "CHANGELOG.md",
+        "cmd/main/main.mbt",
+        "README.md",
+        "README.mbt.md",
+        "docs/INTEGRATION.md",
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "docs/API.md",
+        "docs/ERRORS.md",
+        "docs/ROADMAP.md",
+        "docs/api-coverage.md",
+        "scripts/quickstart.sh",
+        "scripts/quickstart_consumer.sh",
+        "cmd/main/main_test.mbt"
+      ],
+      "readonly": [
+        "src",
+        "docs/api-baseline.txt",
+        "docs/bench-baseline.json",
+        "docs/BENCHMARKS.md",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md"
+      ],
+      "parent": "REL-07",
+      "deps": [
+        "REL-07"
+      ],
+      "accept": "python -I -B scripts/check_api.py --check && moon test --target native && QUIESCENT_VERSION=0.9.1 bash scripts/quickstart.sh && git rev-parse --verify v0.9.1",
+      "commit": "5b1e1cc",
+      "note": "复核·REL-08（opus）通过：范围仅契约文件、src/api-baseline 未动；--version 同源由 main_test 解析 moon.mod 并等值断言，release CLI 实测 0.9.1；registry latest=0.9.1、zip sha256 761032fb…、annotated tag v0.9.1（6bd2be2→5b1e1cc）、main CI 47511750904 与 release 47512101465 均 success，日志 --version=0.9.1；三目标门禁与独立 quickstart exit 0。遗留：docs/CERTIFICATES.md:3 仍写 0.9.0（不在本节点范围）；cmd/main blackbox 测试未来弃用警告；tag 触发的 Certificates 47512101504 仍在跑。证据 .graph/evidence/REL-08/。"
+    },
+    {
+      "id": "ADOPT-04",
+      "title": "1.0 发布就绪审计",
+      "type": "task",
+      "status": "done",
+      "goal": "按嵌入性、可信性、可度量、可运维、可维护五条判据逐项审计 1.0 就绪度，形成带证据和阻塞项的发布结论",
+      "contract": "1. Ð½¨ docs/RELEASE-1.0-AUDIT.md£¬°´ ROADMAP µÚ 0 ½ÚÎåÌõÅоÝÖðÌõÁгö£ºÒÑÂú×ãµÄ֤¾ݣ¨ÎļþÓë¿ɸ´ÏÖÃüÁ¡¢δÂú×ãÏ·çÏÕÓ븺ÔðÈ˶¯×÷¡£\r\n2. ǶÈëÐԺ˶ÔÔöÁ¿ API¡¢¶àʵÀý¸ôÀ롢api-baseline Óë SemVer Õþ²ߣ»¿ÉÐÅÐԺ˶Ô SAT ¸´ºˡ¢DRUP/drat-trim ¾ØÕ󣻿ɶÈÁ¿º˶Ô 119 ʵÀý±¨¸桢MiniSat22 ¶ÔÕա¢UNKNOWN/³¬ʱ¿ھ¶£»¿ÉÔËάº˶ÔÈýĿ±ê CI¡¢ȷ¶¨Ðԡ¢ԤËã/ǽÖÓ/ѧϰ¿â±߽硢´íÎó·ÖÀࣻ¿Éά»¤º˶Ô API Îĵµ¸²¸ǡ¢»ع鼯Óë CHANGELOG¡£\r\n3. Ã÷ȷÁгö 1.0 ×èÈûÏMoonBit Õýʽ°桢mooncakes major>0 ·¢²¼բÃš¢release ģʽ native ²âÊÔÇý¶¯¡¢¹¤ҵ solved Âʡ¢POSIX ½ø³̼¶ÏÞÖÆδʵ²âµȣ»ÿÏî¸ø³öÅж¨Ìõ¼þ£¬²»µðÑδÑé֤д³Éͨ¹ý¡£\r\n4. ͬ²½ docs/ROADMAP.md µĵ±ǰ״̬Óë 1.0 ÅоÝÍê³ɶȣ»²»¸ÄԴÂ롢²»¸Ĺ«¿ª API¡£",
+      "files": [
+        "docs/RELEASE-1.0-AUDIT.md",
+        "docs/ROADMAP.md",
+        "docs/CERTIFICATES.md",
+        "docs/api-coverage.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "src",
+        "cmd",
+        "docs/API.md",
+        "docs/INTEGRATION.md",
+        "docs/CERTIFICATES.md",
+        "docs/BENCHMARKS.md",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md",
+        "docs/ERRORS.md"
+      ],
+      "parent": "REL-08",
+      "deps": [
+        "REL-07",
+        "REL-08"
+      ],
+      "accept": "python -I -B scripts/check_docs_coverage.py && python -c \"from pathlib import Path; t=Path('docs/RELEASE-1.0-AUDIT.md').read_text(encoding='utf-8'); assert all(k in t for k in ['ǶÈëÐÔ','¿ÉÐÅÐÔ','¿ɶÈÁ¿','¿ÉÔËά','¿Éά»¤'])\" && git diff --exit-code -- src cmd",
+      "commit": "4e5f736",
+      "note": "复核·ADOPT-04（opus）通过：范围仅 4 个文档（src/cmd/api-baseline 零改动），五判据与 6 项阻塞均有可核对证据，未验证项未写成通过；native 160、wasm-gc/js 158、API 157 行/57 符号、119 22/119 与 MiniSat 27/119、证书矩阵 12、self-test 5/5 均独立复现；CERTIFICATES 版本仅 0.9.0→0.9.1，ROADMAP 历史行未改，api-coverage 55→57 无符号删除。审计结论“1.0 不可宣布”可信，阻塞为平台/能力/证据三类。"
+    },
+    {
+      "id": "OPS-08",
+      "title": "POSIX 进程硬限制 CI 实测",
+      "type": "task",
+      "status": "todo",
+      "goal": "在 Linux/macOS CI 实测 run_with_limits.py 的墙钟、内存与整树中断语义，关闭 POSIX 仅代码审查的验证缺口",
+      "contract": "1. 在 .github/workflows/ci.yml 增加 ubuntu-24.04 与 macos-latest 作业步骤，运行 python -I -B scripts/run_with_limits.py --self-test；失败即让作业失败。\n2. 增加至少一个真实 CLI 中断用例：短 --timeout-ms 包装长求解返回 124，--max-rss-kb 包装超限分配返回 137 或明确 memory；断言退出码与 --json status，不得把限制误报成求解结论。\n3. 断言 POSIX 实现使用 setsid + RLIMIT_AS + killpg 的整树清理路径被实际执行；记录真实 CI run ID 与日志。\n4. 同步 docs/INTEGRATION.md 与 docs/ERRORS.md：把 POSIX 从“仅源码审查”改为已验证平台与命令；Windows 现有实测记录保留。\n5. 不改 scripts/run_with_limits.py 的退出码契约，不改求解器、CLI 与既有 CI 语义。",
+      "files": [
+        ".github/workflows/ci.yml",
+        "docs/INTEGRATION.md",
+        "docs/ERRORS.md"
+      ],
+      "readonly": [
+        "scripts/run_with_limits.py",
+        "src",
+        "cmd"
+      ],
+      "parent": "OPS-07",
+      "deps": [
+        "OPS-07"
+      ],
+      "accept": "python -I -B scripts/run_with_limits.py --self-test && git diff --exit-code -- scripts/run_with_limits.py && rg -n \"ubuntu|macos\" .github/workflows/ci.yml",
+      "commit": "",
+      "note": "对应 RELEASE-1.0-AUDIT 阻塞项 6；本地 Windows 已实测 5/5，POSIX 需真实 CI 证据。"
+    },
+    {
+      "id": "ADOPT-05",
+      "title": "1.0 工业差距与发布门禁决策",
+      "type": "task",
+      "status": "done",
+      "goal": "对 1.0 的工业 solved 率差距、MoonBit 正式版与 mooncakes 发布闸门作出书面决策，形成可执行的 1.0 放行条件",
+      "contract": "1. 基于 119 实例报告与 MiniSat22 对照（22/119 vs 27/119，PAR-2 980.13s vs 928.98s），在 docs/ROADMAP.md 明确二选一：设定新的可接受 solved 门槛并追平，或书面接受差距并写明适用边界与回退方式。\n2. 明确 1.0 放行清单：MoonBit 正式版、mooncakes major>0 通道、Windows release 测试 EXIT=0、POSIX OPS-08 通过；任一项未满足不得发布。\n3. 把决策与放行条件写入 docs/RELEASE-1.0-AUDIT.md 第 7 节与 ROADMAP 当前状态；保留 0.9.1 历史记录。\n4. 只改文档，不改源码、API 或发布版本。",
+      "files": [
+        "docs/ROADMAP.md",
+        "docs/RELEASE-1.0-AUDIT.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "src",
+        "cmd",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "parent": "G-ADOPT",
+      "deps": [
+        "ADOPT-04"
+      ],
+      "accept": "rg -n \"1\\.0|放行|MiniSat22|差距\" docs/ROADMAP.md docs/RELEASE-1.0-AUDIT.md && git diff --exit-code -- src cmd",
+      "commit": "00a596c",
+      "note": "操作者决策（2026-12-06）：要求追平 MiniSat22，不接受书面豁免。门槛：固定 119 实例、budget=100000、timeout=5s 下 solved≥27/119 且 PAR-2≤928.98s，已解实例不得回退。已写入 docs/ROADMAP.md 与 docs/RELEASE-1.0-AUDIT.md。"
+    },
+    {
+      "id": "PERF-11",
+      "title": "5 个差距实例剖面与瓶颈定位",
+      "type": "task",
+      "status": "todo",
+      "goal": "对 5 个 MiniSat22 能解而 quiescent 未解的实例做可复现剖面，定位单位冲突成本与搜索效率差距，产出按 ROI 排序的优化清单",
+      "contract": "1. 固定差距集合：AProVE09-05、AProVE09-07、countbitssrl016、queen8-8-9、mdp-28-14-sat；从 scripts/sat_competition_manifest.json 取 SHA-256，校验本地缓存，不得替换实例。\n2. 用 v0.9.1 release CLI 在同机按 budget=100000、timeout=5s、repetitions≥3 复跑 5 例，记录 status、conflicts、propagations、decisions、墙钟、RSS，并与 docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md 的既有数字对照；差异必须解释。\n3. 对每例采集可用剖面：优先 perf/callgrind（WSL 或 Linux）；不可用时加临时计数器统计 watch 扫描、传播、子句访问、分配与冲突分析耗时，取证后回退。不得把临时插桩留在默认构建。\n4. 计算 conflicts/s 与 propagations/s，和 MiniSat22 同例数字对照；给出前 3 个热点及各自耗时占比、可优化空间和对 solved≥27 的预期贡献。\n5. 产出 docs/PERF-11-PROFILE.md：机器/工具链/命令/实例 SHA、逐例原始统计、热点表、候选优化按 ROI 排序（核心传播/内存/启发式分开），并明确哪些候选不值得做。\n6. 不改 src/cmd 默认行为，不新增公开 API；临时插桩与 profiling 原始日志放 _build/graph-evidence/PERF-11/。",
+      "files": [
+        "docs/PERF-11-PROFILE.md",
+        "scripts/profile_gap.py"
+      ],
+      "readonly": [
+        "src",
+        "cmd",
+        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md",
+        "docs/BENCHMARKS.md",
+        "docs/bench-baseline.json"
+      ],
+      "parent": "PERF-09",
+      "deps": [
+        "PERF-08",
+        "PERF-10"
+      ],
+      "accept": "test -s docs/PERF-11-PROFILE.md && rg -n \"AProVE09-05|AProVE09-07|countbitssrl016|queen8-8-9|mdp-28-14-sat|热点|ROI\" docs/PERF-11-PROFILE.md && git diff --exit-code -- src cmd",
+      "commit": "",
+      "note": "待执行。任务图只记录方案，不派发执行；差距事实：quiescent 5s 内仅 7.9k–38k 冲突，MiniSat 0.13–4.3s 完成，先剖面核心传播成本。"
+    }
+  ]
+}
