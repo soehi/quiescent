@@ -118,11 +118,11 @@ python scripts/run_with_limits.py --timeout-ms 5000 --max-rss-kb 262144 --json -
 资源口径与覆盖范围：
 
 - Windows 使用 Job Object。`--max-rss-kb` 同时映射为 `ProcessMemoryLimit`（每进程提交上限）与 `JobMemoryLimit`（作业聚合提交上限），因此约束覆盖整棵进程树按作业聚合的提交内存；峰值取 `QueryInformationJobObject` 的 `PeakJobMemoryUsed`（字节，除以 1024 得到 `peak_rss_kb`），与 `JobMemoryLimit` 同口径。`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 保证包装器退出或作业句柄关闭时清理整棵树。该口径与求解器统计行 `c memory peak_rss_kb` 不同（前者是作业提交内存峰值，后者是求解器采样的进程 RSS），两者不应直接比较。
-- POSIX 使用 `os.setsid` + `resource.setrlimit(RLIMIT_AS, bytes)`（`pre_exec` 中设置）+ 超时后 `os.killpg(SIGKILL)`；峰值取 `wait4` 的 `ru_maxrss`（Linux 为 KiB）。`RLIMIT_AS` 限制的是每个进程的虚拟地址空间，不是整棵树的聚合内存，也不是常驻集；需要整树聚合上限时应使用 cgroup 等外部机制。口径与 Windows 的作业提交内存不同，部署时需按平台实测校准。
+- POSIX 使用 `os.setsid` + `resource.setrlimit(RLIMIT_AS, bytes)`（`pre_exec` 中设置）+ 超时后 `os.killpg(SIGKILL)`；峰值取 `wait4` 的 `ru_maxrss`（Linux 为 KiB）。`RLIMIT_AS` 限制的是每个进程的虚拟地址空间，不是整棵树的聚合内存，也不是常驻集；需要整树聚合上限时应使用 cgroup 等外部机制。口径与 Windows 的作业提交内存不同，部署时需按平台实测校准。注意 `RLIMIT_AS` 仅在 Linux 生效，macOS/Darwin 不支持该项（见本节末条 CI 实测）。
 - 限制只覆盖被包装进程及其加入作业/进程组的后代。包装器启动前已经脱离的守护进程、主动 breakaway 的进程、或独立服务不在覆盖范围内。
 - Windows 无法用 `CREATE_SUSPENDED` 配合 Python `subprocess` 在“创建后、运行前”完成赋值，因此存在 `Popen` 返回到 `AssignProcessToJobObject` 之间的极短竞态窗口；实现采取“创建 job → Popen → 尽快赋值”，并依靠作业关闭时的 `KILL_ON_JOB_CLOSE` 清理已入作业的进程树。
 - Windows 的 `ProcessMemoryLimit` 在超限时通常让分配失败而不是直接杀进程。包装器依据“子进程非零退出 + 作业峰值达到上限的约 95%”或已知内存类 NTSTATUS 分类为 `memory`/`137`；已完成的 SAT/UNSAT（退出码 `10/20`）不会被该启发式覆盖。这是启发式：若子进程在峰值接近上限时因其他原因非零退出，也会被归为 `memory`；若子进程第一次就申请远大于上限的整块内存、峰值未升到上限附近，则可能表现为子进程自己的失败码（`status=ok`）。这两种边界都需要结合子进程 stderr 与统计判断。
-- POSIX 分支按源码实现并审查，未在本次 Windows 本机实测。
+- POSIX 分支已在真实 CI 实测（GitHub Actions）。Linux（job `ubuntu-24.04 / moonc v1.0.0-rc1+3c0520448 (dev)`，CI run `47663938378`）：`python -I -B scripts/run_with_limits.py --self-test` 退出 `0`，`timeout/124`、`memory/137`、`passthrough`、`tree-kill` 4/4 PASS；另有 timeout+tree-kill 冒烟（`--timeout-ms 300` → 124，孙进程确被 `killpg` 清理）与内存冒烟（`--max-rss-kb 65536` → 137/`memory`，`peak_rss_kb=56300`）均通过。macOS（job `macos-latest / moonc v1.0.0-rc1+3c0520448 (dev)`，同一 run `47663938378`）：timeout/124 与 tree-kill（`setsid`+`killpg`，孙进程 dead）通过；但 Darwin/XNU 不执行 `RLIMIT_AS`（`resource.setrlimit(RLIMIT_AS)` 在 `pre_exec` 抛异常），`--max-rss-kb` 内存硬限在 macOS 不可用，内置 `--self-test` 的 `memory` 用例以 `subprocess.SubprocessError: Exception occurred in preexec_fn.` 失败，该 job 结论为 **failure**。结论：Linux 上三原语（墙钟、内存、整树中断）均已实测；macOS 上墙钟/整树中断已实测，内存硬限为已知平台限制，macOS 部署不应依赖 `--max-rss-kb`，改用外部内存治理。
 
 ## 5. 假设与极小核心
 

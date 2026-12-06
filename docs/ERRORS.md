@@ -107,7 +107,8 @@ CLI 的通用 `catch` 分支把错误格式化为 `quiescent: error: Failure: <�
 - 包装器 `2` 与子进程 `2` 都可能出现：前者 `status=error` 且 `peak_rss_kb=null`（参数解析失败时 `--json` 同样输出单个 error 对象），后者 `status=ok` 且子进程已按 CLI 契约打印 `quiescent: error: ...`。
 - `--json` 下 stdout 只有一个包装器 JSON 对象，子进程输出在 stderr。判定限制是否触发看 `status`，不要只看退出码数值：子进程自己也可能以 `137`（被外部信号杀）或 `124` 退出。
 - Windows 同时设置 `ProcessMemoryLimit`（每进程）与 `JobMemoryLimit`（作业聚合），`--max-rss-kb` 约束整棵进程树的聚合提交内存。超限通常表现为分配失败而非进程被杀；包装器在“子进程非零退出 + 作业峰值达到上限约 95%”或命中内存类 NTSTATUS 时判为 `memory`；已完成的 SAT/UNSAT（退出码 `10/20`）不会被该启发式覆盖。若第一次就申请远超上限的整块内存且峰值未接近上限，可能透传子进程自己的失败码（`status=ok`）；反之，峰值接近上限时的其他非零退出也可能被归为 `memory`。POSIX 的 `RLIMIT_AS` 是每进程上限，不约束整树聚合内存。这两类边界应结合子进程 stderr 判断，不应改写成求解结论。
-- POSIX 分支按源码实现并审查，未在本次 Windows 本机实测；`RLIMIT_AS` 限制虚拟地址空间，与 Windows 的提交内存口径不同。
+- POSIX 分支已在真实 CI 实测（GitHub Actions，CI run `47663938378`）。Linux（job `ubuntu-24.04 / moonc v1.0.0-rc1+3c0520448 (dev)`）：`python -I -B scripts/run_with_limits.py --self-test` 通过（4/4）；`--timeout-ms 300` 包装休眠子进程返回 `124`、`--max-rss-kb 65536` 包装超限分配返回 `137`/`memory`（`peak_rss_kb=56300`）。macOS（job `macos-latest / moonc v1.0.0-rc1+3c0520448 (dev)`）：timeout/124 与 tree-kill（`setsid`+`killpg`）通过；但 Darwin 不支持 `RLIMIT_AS`（`setrlimit` 在 `pre_exec` 抛 `subprocess.SubprocessError`），`--max-rss-kb` 内存硬限在 macOS 不可用，`--self-test` 的 `memory` 用例因此在 macOS 失败（job **failure**）。`RLIMIT_AS` 限制虚拟地址空间，与 Windows 的提交内存口径不同；macOS 上禁用 `--max-rss-kb`，改用外部内存治理。
+- 补充（Linux 自检稳定性）：`--self-test` 的 `memory` 用例依据 `wait4.ru_maxrss` 与 `/proc/<pid>/status` 的 `VmPeak` 归类为 `memory/137`；当分配子进程在触及上限后迅速退出时，`VmPeak` 采样可能与之竞态，导致偶发误判为 `ok`（本节点在 run `47662413894` 观测到一次自检失败、run `47662931433` 与 `47663938378` 通过）。CI 的内存冒烟通过让分配子进程在捕获 `MemoryError` 后存活数秒再退出，稳定触发 `137/memory`。该竞态属 `run_with_limits.py` 代码层面的缺陷，建议在包装器内修复（本节点写域之外）。
 
 ## 4. 触发点与调用方动作
 
