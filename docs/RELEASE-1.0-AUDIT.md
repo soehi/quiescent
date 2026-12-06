@@ -106,7 +106,7 @@
 
 **风险**：工业 solved 率偏低意味着在真实工业 CNF 上大量返回 UNKNOWN，用户需自行调预算或降级；属中—高业务风险（非判据缺口）。
 
-**责任动作与优先级**：把工业 solved 率与 PAR-2 差距写入 1.0 门槛并设定可接受阈值（达 MiniSat22 或经评审接受差距）；P1。为 MiniSat22 补采 RSS 或声明“内存不对照”；P3。在 CI 或发布前重跑 `check_determinism.py` 并存证；P2。
+**责任动作与优先级**：工业差距门槛已定（2026-12-06）：必须追平 MiniSat22，**solved ≥ 27/119 且 PAR-2 ≤ 928.98s**，已解实例不得回退；不接受书面豁免。当前差 5 个实例：`AProVE09-05`、`AProVE09-07`、`countbitssrl016`、`queen8-8-9`、`mdp-28-14-sat`。P0。为 MiniSat22 补采 RSS 或声明“内存不对照”；P3。在 CI 或发布前重跑 `check_determinism.py` 并存证；P2。
 
 ---
 
@@ -193,11 +193,11 @@
 | 1 | MoonBit 1.0 正式版未发布 | 外部工具链 | `moon version --all` 显示 `moonc v1.0.0-rc1+3c0520448`（候选/dev） | `moonc` 正式版发布且 CI 可切到正式版，`moon version --all` 无 `rc`/`dev` |
 | 2 | mooncakes `major > 0` 发布策略 | 平台闸门 | `README.md:75`、`CHANGELOG.md:51` 记录 `1.0.0-rc1` 被 403 拒绝 | 平台放行 `major > 0` 或提供受控白名单；发布 `1.0.0` 成功 |
 | 3 | Windows native release 测试驱动崩溃（OPS-05） | 编译器缺陷 | C12 实测 `0xc0000005`，EXIT=127 | `moonc` 修复 `core Array[String].join`；`moon test --release --target native` 在 Windows `EXIT=0` |
-| 4 | 工业 solved 率低于参照 | 能力差距 | 22/119 vs MiniSat22 27/119；PAR-2 980.13 vs 928.98（C15） | 达预设阈值（追平 MiniSat22 或经评审书面接受差距并写入门槛） |
-| 5 | 证书矩阵 CI 完成状态未确认 | 证据缺口 | `certificates-watch.log` 快照 in-progress | internal/drat-trim/industrial 三 job 全绿并留存 run id；最好本地/Linux 复跑 7/7 |
+| 4 | 工业 solved 率低于参照 | 能力差距 | 22/119 vs MiniSat22 27/119；PAR-2 980.13 vs 928.98（C15） | **已决策：追平，不接受豁免**。同一 119 实例、`budget=100000`、`timeout=5s` 下 solved ≥ 27/119 且 PAR-2 ≤ 928.98s，已解实例不得回退 |
+| 5 | 证书矩阵 CI 完成状态未确认 | 证据缺口 | **已解除（2026-12-05）**：Certificates run [47515684983](https://github.com/soehi/quiescent/actions/runs/47515684983) 的 `Linux / internal + drat-trim` 与 `Linux / industrial UNSAT matrix` 均 success | 已满足；保留 run id 作为证据 |
 | 6 | POSIX 进程中断限制未实测 | 平台未验证 | 仅 Windows 5/5，POSIX 仅代码审查 | Linux/macOS 跑 `run_with_limits.py --self-test` 与中断用例通过 |
 
-阻塞项 1、2 为**发布通道**条件，3、6 为**平台限制**，4 为**性能差距**，5 为**证据缺口**。在这些解除前，`0.9.1` 是正确的最新发布版本；1.0 应表述为“功能契约成熟、等待工具链正式版与发布通道、并需补齐证书 CI 与工业能力差距”。
+阻塞项 1、2 为**发布通道**条件，3、6 为**平台限制**，4 为**性能差距**；5 已于 2026-12-05 解除。在这些解除前，`0.9.1` 是正确的最新发布版本；1.0 应表述为“功能契约成熟、等待工具链正式版与发布通道、并需追平工业 solved 率”。
 
 ---
 

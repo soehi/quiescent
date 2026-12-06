@@ -22,6 +22,7 @@
 - CLI 版本改为单一常量 `QUIESCENT_VERSION`，`cmd/main/main_test.mbt` 读取 `moon.mod` 并断言 release 构建的版本行与之逐字一致；`release.yml` 冒烟 `dist/quiescent --version` 输出 `quiescent 0.9.1`。
 - 不改变公开 API、求解行为、统计与证书语义；公开 API 基线仍为 157 行、57 个符号。
 - 1.0 就绪性审计见 [RELEASE-1.0-AUDIT.md](RELEASE-1.0-AUDIT.md)：当前测试口径为 native debug 160、wasm-gc release 与 js 各 158（差异来自 `cmd/main/main_test.mbt` 的 CLI 版本同源回归仅 native 运行）；审计结论为 1.0 暂不可宣布，阻塞项与解除条件见该审计第 7 节。
+- **1.0 放行决策（2026-12-06）**：工业求解能力必须追平 MiniSat22，不接受书面豁免。门槛固定为同一 119 实例、`budget=100000`、`timeout=5s` 下 **solved ≥ 27/119** 且 **PAR-2 ≤ 928.98s**，同时已解实例不得回退；未达到前不发布 1.0。
 
 以下 `0.9.0` 条目为历史发布记录，保留用于对照：
 
