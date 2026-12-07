@@ -1177,7 +1177,7 @@
       ],
       "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-12/full-final.json --markdown _build/graph-evidence/PERF-12/full-final.md && python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/PERF-12/full-final.json",
       "commit": "",
-      "note": "2026-12-07 规划代理任命 执行·N2（sonnet）在隔离 worktree 分支 task/N2 实施 blocker 短路与内联；先固定预算吞吐≥10%，再 119 判定 solved≥24。",
+      "note": "2026-12-07 执行中断（API 402 配额耗尽，Coding Plan 2026-12-11 重置）。已产出的吞吐门槛证据已判定不合格：7 例中 5 例冲突数改变（AProVE09-05 7681→10241、AProVE09-07 4865→7937、countbitssrl016 12801→20737、mdp 39425→76801、9dlx 2895→19628），违反“冲突逐字节一致”硬门槛；墙钟仅 queen −55.9%、php −38.1%，其余 −0.8%～−7.9%。候选不能采纳。worktree _build/graph-evidence/N2/wt（分支 task/N2）保留 M src/solver.mbt 与 src/watch_test.mbt，未提交；恢复后先回退候选并记录 no-change，或定位 blocker 改变搜索顺序的原因再重测。",
       "parent": "PERF-11"
     }
   ]
