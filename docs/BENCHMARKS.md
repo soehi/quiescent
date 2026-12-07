@@ -726,3 +726,51 @@ python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/su
 python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/graph-evidence/PERF-10/wt/_build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-10/full-final.json
 python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/PERF-10/full-final-normalized.json
 ```
+
+
+## 17. N2 传播内层等价 blocker 缓存（no-change）
+
+日期：2026-12-07。实验分支 `task/N2`（基线 `426610f`），候选只改 `src/solver.mbt`，并新增 `src/watch_test.mbt` 回归。119 全量门槛未达 solved≥24，按契约整体回退；本仓库只提交本节 no-change 记录，候选差异与全部日志留在 `_build/graph-evidence/N2/`。
+
+实验内容：`WatchTable` 为每个子句缓存当前两条被监视文字（与子句 `literals[0]`/`[1]` 同步的等价 blocker 缓存）。`propagate` 对被触发条目先读缓存判断“另一条 watch 是否已真”，已满足的子句不再装载子句体；同时把 `lit_code(negate_lit(...))`、`lit_value(...)` 的逐条目重复计算改为每段一次 `falsified` 解码与直接赋值表读取。迁移 watch 时同步更新缓存，学习库精简/原句区右移时同步搬移/平移；增量 API 附加的子句以 `variable == 0` 占位、首次传播时回填。
+
+语义与回归（`task/N2` 工作树实测）：
+
+| 检查 | 结果 |
+| --- | --- |
+| `moon test --target native`（含新增白盒/黑盒回归） | 167/167 通过（原 160 全过） |
+| `moon test --target wasm-gc --release` | 165/165 通过（原 158 全过） |
+| `moon test --target js` | 165/165 通过（原 158 全过） |
+| 默认 A/B（formula_sat、formula、search、php_7_6、random_3sat、depot） | 6/6 result+stats 逐字段一致（忽略 peak_rss_kb） |
+| `php_8_7` 默认 `--json` | result+stats 与 `PERF-05/main-review/php_8_7.default.json` 一致 |
+| `php_8_7` 默认 `--drup` | SHA-256 `1ab22e43…` = `TRUST-01/default-budget-php_8_7/00-php_8_7.cnf.drup`；`check_drup` VERIFIED 8497/7700 |
+| `php_8_7 --inprocessing --drup` | SHA-256 `6b48bbb0…` = `PERF-05/main-review/final.1.drup`；`check_drup` VERIFIED 8497/7717 |
+| `check_determinism.py --runs 3`（formula_sat、php_7_6、php_8_7、random_3sat） | deterministic |
+| 增量 `add_clause` | `bench_incremental` EXIT=0；`incremental_test`、`incremental_sequence_test` 全过 |
+| SAT 模型 | 新黑盒回归与既有测试均 `satisfies` |
+
+固定预算吞吐（`--budget 100000 --timeout-ms 5000 --json`；对照为基线 HEAD `426610f` 构建，两二进制交替各 2 次取墙钟中位数，`time.perf_counter` 包裹进程）：
+
+| 实例 | 对照墙钟中位数 | 候选墙钟中位数 | 墙钟变化 | 对照冲突（2 次） | 候选冲突（2 次） |
+| --- | ---: | ---: | ---: | --- | --- |
+| AProVE09-05 | 5145.0 ms | 5080.9 ms | −1.2% | 6913 / 8193 | 13569 / 13825 |
+| AProVE09-07 | 5127.8 ms | 5106.8 ms | −0.4% | 3841 / 6145 | 10497 / 9473 |
+| countbitssrl016 | 5052.7 ms | 5066.7 ms | +0.3% | 11777 / 10241 | 23041 / 28417 |
+| queen8-8-9 | 3053.9 ms | 1849.3 ms | −39.5% | 100001 / 100001 | 100001 / 100001 |
+| mdp-28-14-sat | 5046.8 ms | 5035.7 ms | −0.2% | 33878 / 29441 | 71425 / 50433 |
+| php_8_7 | 383.2 ms | 213.2 ms | −44.4% | 8497 / 8497 | 8497 / 8497 |
+| 9dlx（sat04-717） | 5188.7 ms | 5141.3 ms | −0.9% | 3724 / 814 | 5633 / 10753 |
+
+说明：`--timeout-ms 5000` 截断的实例墙钟由截止时间封顶，吞吐改看“同一 5 s 内完成的冲突数”。queen8-8-9 与 php_8_7 在固定冲突/求解终止下冲突数一致，墙钟分别改善 39.5% 与 44.4%；其余实例在同一 5 s 内完成的冲突数明显增加（9dlx 两次样本波动较大）。
+
+119 全量（100k/5s/1 次，`--skip-minisat`，manifest `_build/graph-evidence/PERF-09/full.json`；基线 `_build/graph-evidence/PERF-08/run/raw-results.json`）：
+
+| 指标 | 基线 PERF-08 | N2 候选 |
+| --- | ---: | ---: |
+| solved（5 s 层） | 22 | 22 |
+| PAR-2（5 s 层） | 980.13 s | 974.98 s（−0.52%） |
+| 新增解出 | — | 无 |
+| 已解退化 | — | 无 |
+| 状态变化 | — | 2 例 unknown → timeout（批量运行时超过 `bench_public.py` 的 timeout+5 s 进程看门狗；单独复测两例分别在 6.6 s / 6.1 s 内退出，与对照 7.2 s / 5.2 s 同量级，属环境抖动） |
+
+结论：no-change。无已解退化、PAR-2 改善 0.52%，但 solved 仍为 22，未达契约要求的 solved≥24；候选代码已整体回退，未合入 `main`。候选差异见 `_build/graph-evidence/N2/candidate.patch` 与 `watch_test.mbt.snapshot`，原始日志见 `_build/graph-evidence/N2/{ab-candidate,throughput,full,test-*.log,bench-incremental.log}`。
