@@ -335,8 +335,18 @@ fn WatchTable::for_each(self : WatchTable, f : (Array[Int32]) -> Unit) -> Unit {
 /// 默认求解路径只实例化为按 code 直接索引的 `WatchTable`；白盒测试仍可传入
 /// 原先的 `HashMap` 版本，两种实现语义一致，泛型实例化后热路径不经过哈希。
 priv trait WatchStore {
-  fn watch_add(self : Self, lit : Literal, other : Literal, clause_index : Int32) -> Unit
-  fn watch_add_code(self : Self, code : Int32, blocker : Int32, clause_index : Int32) -> Unit
+  fn watch_add(
+    self : Self,
+    lit : Literal,
+    other : Literal,
+    clause_index : Int32,
+  ) -> Unit
+  fn watch_add_code(
+    self : Self,
+    code : Int32,
+    blocker : Int32,
+    clause_index : Int32,
+  ) -> Unit
   fn watch_get(self : Self, code : Int32) -> Array[Int32]?
   fn watch_for_each(self : Self, f : (Array[Int32]) -> Unit) -> Unit
 }
@@ -347,7 +357,12 @@ impl WatchStore for WatchTable with fn watch_add(self, lit, other, clause_index)
 }
 
 ///|
-impl WatchStore for WatchTable with fn watch_add_code(self, code, blocker, clause_index) {
+impl WatchStore for WatchTable with fn watch_add_code(
+  self,
+  code,
+  blocker,
+  clause_index,
+) {
   self.push_code(code, clause_index, blocker)
 }
 
@@ -492,7 +507,15 @@ fn[T : WatchStore] propagate(
         let new_lit = literals[base + replacement]
         literals[base + false_side] = new_lit
         literals[base + replacement] = if false_side == 0 { l0 } else { l1 }
-        watches.watch_add_code(new_lit ^ 1, if use_blockers { other } else { new_lit }, ci)
+        watches.watch_add_code(
+          new_lit ^ 1,
+          if use_blockers {
+            other
+          } else {
+            new_lit
+          },
+          ci,
+        )
       } else {
         list[write] = ci
         list[write + 1] = other
@@ -1145,9 +1168,11 @@ fn[T : WatchStore] reduce_learnts(
           while i < candidates.length() {
             let ci = candidates[i]
             if !deleted[ci - first_learnt] &&
-              (best < 0 ||
+              (
+                best < 0 ||
                 lbds[ci] > lbds[best] ||
-                (lbds[ci] == lbds[best] && ci < best)) {
+                (lbds[ci] == lbds[best] && ci < best)
+              ) {
               best = ci
             }
             i += 1
@@ -1525,12 +1550,20 @@ fn solve_core(
       watches.push_code(
         store.literals[base] ^ 1,
         clause_index,
-        if retain { store.literals[base + 1] } else { store.literals[base] },
+        if retain {
+          store.literals[base + 1]
+        } else {
+          store.literals[base]
+        },
       )
       watches.push_code(
         store.literals[base + 1] ^ 1,
         clause_index,
-        if retain { store.literals[base] } else { store.literals[base + 1] },
+        if retain {
+          store.literals[base]
+        } else {
+          store.literals[base + 1]
+        },
       )
     }
     clause_index += 1
@@ -1640,6 +1673,7 @@ priv struct SearchState {
 }
 
 ///|
+
 ///|
 /// 大公式沿用激进删除与小学习库（传播成本已占主导）；小公式保留最新 20000 条
 /// 学习子句并启用 blocker 快路径。阈值取原始子句数。
@@ -1647,6 +1681,7 @@ fn SearchState::retain_mode(self : SearchState) -> Bool {
   self.original_count <= 20_000
 }
 
+///|
 fn SearchState::new(
   clauses : Array[Clause],
   max_var : Int32,
@@ -1865,7 +1900,15 @@ fn SearchState::search(
   let mut next_inprocessing = 1000
 
   let root_conflict = propagate(
-    watches, clauses, assign, levels, reasons, trail, qhead, 0, self.retain_mode(),
+    watches,
+    clauses,
+    assign,
+    levels,
+    reasons,
+    trail,
+    qhead,
+    0,
+    self.retain_mode(),
   )
   stats = { ..stats, propagations: stats.propagations + 1, }
   boundaries[0] = trail.length()
@@ -1881,7 +1924,14 @@ fn SearchState::search(
   while running {
     stats = { ..stats, propagations: stats.propagations + 1, }
     let conflict = propagate(
-      watches, clauses, assign, levels, reasons, trail, qhead, decision_level,
+      watches,
+      clauses,
+      assign,
+      levels,
+      reasons,
+      trail,
+      qhead,
+      decision_level,
       self.retain_mode(),
     )
     // 根层学习子句可能推出更多永久赋值。进入下一决策层前更新边界。
@@ -1943,7 +1993,12 @@ fn SearchState::search(
         // 子句等原因导致仍无法降到上限以下，则不加入该子句并返回 Unknown。
         // 默认 0 关闭该路径，不改变任何既有统计与证明输出。
         if hard_max_learnts > 0 && self.live_learnts >= hard_max_learnts {
-          let removed = self.reduce(-1, proof, hard_max_learnts, aggressive=true)
+          let removed = self.reduce(
+            -1,
+            proof,
+            hard_max_learnts,
+            aggressive=true,
+          )
           stats = { ..stats, deleted_clauses: stats.deleted_clauses + removed, }
           if self.live_learnts >= hard_max_learnts {
             return (
@@ -2016,13 +2071,21 @@ fn SearchState::search(
           add_watch(
             watches,
             negate_lit(learnt[0]),
-            if retain { learnt[1] } else { learnt[0] },
+            if retain {
+              learnt[1]
+            } else {
+              learnt[0]
+            },
             new_index,
           )
           add_watch(
             watches,
             negate_lit(learnt[1]),
-            if retain { learnt[0] } else { learnt[1] },
+            if retain {
+              learnt[0]
+            } else {
+              learnt[1]
+            },
             new_index,
           )
         }
@@ -2080,8 +2143,10 @@ fn SearchState::search(
           }
         } else if decision_level == 0 &&
           (self.retain_mode() || stats.conflicts >= next_cleanup) &&
-          ((max_learnts >= 0 && self.live_learnts > max_learnts) ||
-            (hard_max_learnts > 0 && self.live_learnts >= hard_max_learnts)) {
+          (
+            (max_learnts >= 0 && self.live_learnts > max_learnts) ||
+            (hard_max_learnts > 0 && self.live_learnts >= hard_max_learnts)
+          ) {
           let limit = if hard_max_learnts > 0 &&
             (max_learnts < 0 || hard_max_learnts <= max_learnts) {
             hard_max_learnts

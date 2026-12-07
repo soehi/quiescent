@@ -16,10 +16,30 @@ test "debug internal" {
   let qhead = @ref.Ref(0)
   assign[0] = 1
   trail.push(lit_code(literal(1)))
-  add_watch(watches, negate_lit(clauses[1].literals[0]), clauses[1].literals[1], 1)
-  add_watch(watches, negate_lit(clauses[1].literals[1]), clauses[1].literals[0], 1)
-  add_watch(watches, negate_lit(clauses[2].literals[0]), clauses[2].literals[1], 2)
-  add_watch(watches, negate_lit(clauses[2].literals[1]), clauses[2].literals[0], 2)
+  add_watch(
+    watches,
+    negate_lit(clauses[1].literals[0]),
+    clauses[1].literals[1],
+    1,
+  )
+  add_watch(
+    watches,
+    negate_lit(clauses[1].literals[1]),
+    clauses[1].literals[0],
+    1,
+  )
+  add_watch(
+    watches,
+    negate_lit(clauses[2].literals[0]),
+    clauses[2].literals[1],
+    2,
+  )
+  add_watch(
+    watches,
+    negate_lit(clauses[2].literals[1]),
+    clauses[2].literals[0],
+    2,
+  )
   assert_eq(lit_code(literal(1)), 2)
   assert_eq(lit_code(negate_lit(literal(1))), 3)
   assert_eq(watches.get_or_default(lit_code(literal(1)), []), [2, 4])
@@ -299,7 +319,16 @@ test "learnt database reduction keeps protected clauses" {
   assert_eq(deleted, ["d 1 2 4 0\n"])
 
   // 第二次压缩仍从原始子句之后开始，原因与 watch 继续使用新下标。
-  let removed = reduce_learnts(store, lbds, watches, reasons, 1, 3, NoProof, aggressive=true)
+  let removed = reduce_learnts(
+    store,
+    lbds,
+    watches,
+    reasons,
+    1,
+    3,
+    NoProof,
+    aggressive=true,
+  )
   assert_eq(removed, 1)
   assert_eq(store.count, 5)
   assert_eq(watched, [2, 4, 3, 4, 4, 4])
