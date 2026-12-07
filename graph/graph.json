@@ -1386,7 +1386,7 @@
       ],
       "accept": "",
       "commit": "",
-      "note": "N8 变体 v0-v7 全在 100k 预算耗尽；VE 预研在 resolvent 宽度 48、预算 2M 下只消除 5 个变量。下一试宽度 128-256 与 occurrence 256，先量化消除数再决定是否进搜索对照。",
+      "note": "VE 二轮探针：occurrences 128-256、resolution pairs 16384、resolvent width 64-256、budget 4M 下仍只消除 5 个变量，preprocessed_clauses=160；VE 宽度/occurrence 不是该实例的有效杠杆，与 N8 预研一致。",
       "parent": "PERF-09"
     }
   ]
