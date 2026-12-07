@@ -1268,6 +1268,34 @@
       "commit": "4f52c0e",
       "note": "复核·N5（opus）通过：范围 5 文件、API 基线 157 行不变；ClauseStore 四数组/压缩/重映射/增量/预处理审计无缺陷；6 文件语义逐字节一致、php_8_7 证书同 SHA、确定性/增量通过；独立 119 solved 24（gained AProVE09-05/07、lost 0）、PAR-2 958.54；交替墙钟 −80.9%。风险：compact 峰值双份文字数组、O(n) 压缩成本、set_codes 缺防御断言、证据 accept.log 汇总空。",
       "parent": "N4"
+    },
+    {
+      "id": "N6",
+      "title": "专用二元蕴含 BCP",
+      "type": "task",
+      "status": "done",
+      "goal": "把二元子句放入独立蕴含表优先传播，降低长子句 watch 扫描成本，验证能否把 119 solved 提到 25",
+      "contract": "1. 维护按文字编码索引的二元蕴含表（其他文字 + 子句 id），propagate 先处理二元蕴含再扫描长子句；二元子句不再进入长子句 watch 列表或等价地避免重复扫描。2. 允许传播顺序/冲突数变化；硬性不变量：result 结论一致、SAT 模型 satisfies、DRUP 通过 check_drup、增量/假设路径正确、确定性通过。3. 测试：native 160 / wasm-gc release 158 / js 158；如白盒测试直接依赖旧 watch 结构，只做等价语义更新并登记。4. 先固定预算 7 例记录墙钟/冲突，不要求冲突一致；再跑 119（100k/5s/1，skip-minisat）：solved ≥25、无已解退化、PAR-2 ≤ 957.15×1.02 才采纳；否则回退并记录 no-change。5. 采纳时更新 docs/BENCHMARKS.md；候选日志留存。",
+      "files": [
+        "src/solver.mbt",
+        "src/incremental.mbt",
+        "src/inprocessing.mbt",
+        "src/solver_wbtest.mbt",
+        "docs/BENCHMARKS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_public.py",
+        "docs/bench-baseline.json",
+        "docs/api-baseline.txt"
+      ],
+      "deps": [
+        "N5"
+      ],
+      "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N6/full-final.json --markdown _build/graph-evidence/N6/full-final.md; rc=$?; test $rc -le 1",
+      "commit": "aaa594e",
+      "note": "复核·N6（opus）通过：分支仅 docs §21，src 与 939807e 逐 blob 一致；BinaryTable 定容/倍增、二元不入长子句 watch、reduce/inprocess/增量后重建均正确；三目标测试、双 DRUP、确定性、增量、9dlx 3× 稳定通过；候选 119 23（lost AProVE09-07）、PAR-2 967.44，未达 ≥25，回退正确。文档需区分：608s 卡死确由空表递增扩容引起；3221225794=0xC0000142 是进程启动失败（非表崩溃）；§21 的 52,599 是 600s 预算下的冲突数。",
+      "parent": "N5"
     }
   ]
 }
