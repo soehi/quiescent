@@ -939,3 +939,46 @@ python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence
 | N5 候选 | 24 | 958.44s | `AProVE09-05.cnf`、`AProVE09-07.cnf` | `[]` | 3 |
 
 结论：采纳。打包存储不改变任何默认搜索路径的判定：6 文件 A/B 与两份 php_8_7 证书均与基线逐字节一致；在 5 s 墙钟限制下，BCP 单位成本下降使 `AProVE09-05.cnf`、`AProVE09-07.cnf` 两例在预算内解出，119 solved 由 22 提升到 24，无已解退化，PAR-2 由 980.13 s 降至 958.44 s。候选代码与本节记录提交到 `task/N5`；全部日志与候选差异留在 `_build/graph-evidence/N5/`。
+
+## 21. N6 专用二元蕴含 BCP（no-change）
+
+日期：2026-12-07。实验分支 `task/N6`（基线 `939807e`，含 N5 扁平存储）。候选只改 `src/solver.mbt`、`src/incremental.mbt`，未新增公开 API/CLI，`Statistics` 字段不变。全部构建、测试、A/B 与 119 日志以及候选补丁见 `_build/graph-evidence/N6/`（`candidate.patch`，SHA-256 `e3dd6515…`）。
+
+实验内容：维护按文字编码索引的二元蕴含表，对每个二元子句 `(a ∨ b)` 存 `a false → b` 与 `b false → a` 两条边（其他文字 + 子句下标）；`propagate` 在处理每个 trail 赋值时先消费二元蕴含（未赋值则以该子句为 reason 入队，其他文字为假则立即冲突），再扫描长子句 watch。二元子句不再进入长子句 watch：初始化、增量 `attach_original`、学习到二值时均跳过 watch，学习到二值立即登记；`reduce`/`inprocessing` 压缩后与增量追加后从 `ClauseStore` 整体重建二元表，避免引用已删子句。白盒测试无需修改：`propagate` 新增可选参数默认 `None`，旧调用语义不变。
+
+调试记录：最初版本二元表从空表按文字 code 递增扩容，`reduce` 每次重建都要整表复制，9dlx 上呈 O(n²)，首轮 9dlx 跑 600 s 仅到 88,065 冲突且后续进程启动失败；改为按已知 `max_var` 一次定容并对学习新变量倍增扩容后，9dlx 三次稳定退出 1（UNKNOWN，100,001 冲突），墙钟 8.97/10.45/9.24 s。
+
+语义回归（候选工作树实测）：
+
+| 检查 | 结果 |
+| --- | --- |
+| `moon build --target native --release` | rc=0 |
+| `moon test --target native` | 160 tests, 160 passed（rc=0） |
+| `moon test --target wasm-gc --release` | 158 tests, 158 passed（rc=0） |
+| `moon test --target js --release` | 158 tests, 158 passed（rc=0） |
+| php_8_7 默认 `--drup` + `check_drup.py` | exit 20；`VERIFIED: 8421 additions, 7714 deletions` |
+| php_8_7 `--drup --inprocessing` + `check_drup.py` | exit 20；`VERIFIED: 8421 additions, 7731 deletions` |
+| `check_determinism.py --runs 3`（formula_sat、php_7_6、php_8_7、random_3sat） | `RESULT: deterministic` |
+| `bench_incremental.exe` | rc=0；SAT model valid、UNSAT core=[1]，增量/全新路径各轮结论正确 |
+| 9dlx 预算 100k ×3 | exit 1/1/1；conflicts 100001；decisions/propagations 一致 |
+
+固定预算 7 例（`budget=100000`，timeout 600 s 使每例达到同一冲突预算或同一结论；候选 release 二进制，3 次中位墙钟；按契约冲突数不要求与基线一致）：
+
+| 实例 | 结论 | 冲突数 | 墙钟中位数/ms |
+| --- | --- | ---: | ---: |
+| `AProVE09-05.cnf` | SAT | 34,287 | 4,086.0 |
+| `AProVE09-07.cnf` | SAT | 52,599 | 6,709.5 |
+| `countbitssrl016.cnf` | UNSAT | 79,822 | 10,012.7 |
+| `mdp-28-14-sat.cnf` | UNKNOWN（100k） | 100,001 | 3,203.6 |
+| `queen8-8-9.cnf` | UNKNOWN（100k） | 100,001 | 925.5 |
+| `php_8_7.cnf` | UNSAT | 8,421 | 80.1 |
+| `9dlx_vliw_at_b_iq1.used-as.sat04-717.cnf` | UNKNOWN（100k） | 100,001 | 9,244.0 |
+
+119 全量（`budget=100000`、`timeout=5s`、`repetitions=1`、`--skip-minisat`；基线 `_build/graph-evidence/PERF-09/full-merged-n5.json`，对比工具 `_build/graph-evidence/PERF-09/compare_full.py`）：
+
+| 变体 | solved | PAR-2 | gained | lost | status changes |
+| --- | ---: | ---: | --- | --- | ---: |
+| 基线 N5 合并态 | 24 | 957.15 s | — | — | — |
+| N6 候选 | 23 | 967.44 s | `[]` | `AProVE09-07.cnf` | 1 |
+
+结论：不采纳，候选回退，本节仅留 no-change 记录。二元表使传播顺序改变导致搜索轨迹漂移：`AProVE09-07.cnf` 冲突数由基线解出所需的 17,447 升至 52,599，在 5 s 墙钟内不能解出；119 solved 由 24 降到 23，出现已解退化，不满足“solved ≥25、无已解退化”的采纳门槛（PAR-2 967.44 s 虽低于 957.15×1.02 = 976.29 s，但不能弥补退化）。候选补丁与全部日志保存在 `_build/graph-evidence/N6/`，源码树保持基线实现。
