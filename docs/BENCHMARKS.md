@@ -982,3 +982,41 @@ python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence
 | N6 候选 | 23 | 967.44 s | `[]` | `AProVE09-07.cnf` | 1 |
 
 结论：不采纳，候选回退，本节仅留 no-change 记录。二元表使传播顺序改变导致搜索轨迹漂移：`AProVE09-07.cnf` 冲突数由基线解出所需的 17,447 升至 52,599，在 5 s 墙钟内不能解出；119 solved 由 24 降到 23，出现已解退化，不满足“solved ≥25、无已解退化”的采纳门槛（PAR-2 967.44 s 虽低于 957.15×1.02 = 976.29 s，但不能弥补退化）。候选补丁与全部日志保存在 `_build/graph-evidence/N6/`，源码树保持基线实现。
+
+## 22. N7 学习库分族策略 + blocker 内联（no-change）
+
+日期：2026-12-07。实验分支 `task/N7`（提交 `ba06925`，基线 `5fe0375`，含 N5 扁平存储）。
+候选只改 `src/solver.mbt`、`src/incremental.mbt` 与测试文件，未新增公开 API/CLI/统计字段。
+完整 diff、patch SHA-256 `ce7b5be0…`、逐实例报告与复核记录见
+`_build/graph-evidence/N7/`（`candidate.patch`、`full-adaptive.json`、`check/`）。
+
+实验内容：
+
+1. 学习库按原始子句数分族：`original_count > 20000` 沿用基线激进删除（重启时每 500 次冲突删全部 `LBD>4`）；`<= 20000` 只保留最新 20000 条，超软上限时按 LBD 裁剪。
+2. watch 表项改为 `[子句下标, blocker_code]` 二元组；blocker 为真时跳过 `offsets/lengths/literals` 读取。小公式启用，大公式传自身 code 关闭快路径以复现基线轨迹。
+3. 精简改为线性选择前 k 名（`k<=64`），冲突侧截止检查间隔 256→16。
+
+确定性冲突数（budget=100000，timeout=60s）：
+
+| 实例 | N5 基线 | 候选 |
+| --- | --- | --- |
+| AProVE09-05 | SAT 18,879 | SAT 18,879（一致） |
+| AProVE09-07 | SAT 17,447 | SAT 17,447（一致） |
+| countbitssrl016 | UNKNOWN（5s 47.6k） | UNSAT 11,791 |
+| queen8-8-9 | UNKNOWN（>2M） | SAT 59,701 |
+| mdp-28-14-sat | UNKNOWN（100k） | UNKNOWN（>1,187,073/150s） |
+
+119 全量：执行者 26/119、PAR-2 948.46s；独立复核复跑 26/119、PAR-2 943.74s。gained
+`countbitssrl016`、`queen8-8-9`，lost=[]；native 160/160、wasm-gc 158/158、js 158/158；
+确定性 5 实例 ×3 一致；PHP(8,7) DRUP `VERIFIED`（4,911 additions / 2,893 deletions）。
+
+结论：不采纳，候选回退，本节仅留 no-change 记录。未达契约第 4 条门槛（solved≥27 且
+PAR-2≤928.98s）：`mdp-28-14-sat` 在 100k 预算内预算耗尽仍未解，本内核需 >1,187,073 冲突
+（150s 仍未解）；且即使 solved=27，PAR-2 数学下界为 92×2×5s=920s 加 27 个已解实例墙钟和，
+基线 24 个已解墙钟和 7,152ms，新增 3 解合计必然超过 8.98s，故 928.98s 在 26/27 解下不可达。
+契约第 5 条要求未达门槛的候选整体回退并写 no-change，因此不采纳分族与 blocker 改动；
+源码树保持 N5 基线。复核同时确认 blocker/删除路径无健全性缺陷、queen 模型逐子句校验通过；
+代码层对大公式的非重启根层精简门控与基线有细微差异，已记录为候选补丁的复核意见。
+
+该候选的收益（countbitssrl016 144,429→11,791 冲突、queen >2,000,000→59,701）保留在
+`task/N7` 分支与证据中，供门槛可校准或新增 mdp 能力后的后续节点复用；N7 合同本身的三实例/27 目标未达成，`mdp-28-14-sat` 的搜索能力差距单独由 N8 追踪。

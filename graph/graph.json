@@ -857,15 +857,7 @@
       "status": "doing",
       "goal": "以 119 全量报告为基线，收敛与成熟求解器的 solved 数与 PAR-2 差距",
       "contract": "1. 目标为追平 MiniSat22：在 119 固定集（budget=100000、timeout=5s）上 solved ≥27、PAR-2 ≤928.98s，已解实例不得回退；该门槛由 ADOPT-05 于 2026-12-06 决策，不因中间里程碑下调。\n2. N5 扁平 Int32 子句存储已达 24/119、PAR-2≈958.5s，作为当前基线；剩余差距为 countbitssrl016、queen8-8-9、mdp-28-14-sat。\n3. 每次候选必须实际运行 119 全量并留存 JSON、compare 与测试/证书/确定性日志；未达门槛或无收益则回退并记录 no-change。\n4. 不改写基线、计时口径或历史报告。",
-      "files": [
-        "src/solver.mbt",
-        "src/types.mbt",
-        "src/incremental.mbt",
-        "src/drup.mbt",
-        "src/chrono_test.mbt",
-        "docs/BENCHMARKS.md",
-        "docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md"
-      ],
+      "files": [],
       "readonly": [
         "docs/arch.md",
         "scripts/bench_public.py",
@@ -879,7 +871,7 @@
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-09/full-accept.json --markdown _build/graph-evidence/PERF-09/full-accept.md; rc=$?; test $rc -le 1",
       "commit": "",
-      "note": "PERF-09 在 24/119 时被过早关闭，但 ADOPT-05 的 1.0 门槛是 27/119 且 PAR-2≤928.98s；现重开为 doing。N5 已 gained AProVE09-05/07、无 loss；N6 二元 BCP 回退。剩余 3 例见 N7。"
+      "note": "重开后仅保留汇总职责；可写文件移交 N7 执行（src/solver.mbt、src/incremental.mbt、docs/BENCHMARKS.md 等），避免与 N7 写冲突。"
     },
     {
       "id": "PERF-10",
@@ -1301,7 +1293,7 @@
       "id": "N7",
       "title": "追平剩余 3 实例至 27/119",
       "type": "task",
-      "status": "todo",
+      "status": "review",
       "goal": "在 N5 的 24/119 基线上关闭 countbitssrl016、queen8-8-9、mdp-28-14-sat 三个差距实例，达到 solved≥27 且 PAR-2≤928.98s",
       "contract": "1. 基线为 N5 合并态：119 solved=24、PAR-2≈958.5s、gained AProVE09-05/07、lost 0；剩余 countbitssrl016（UNSAT，5s 内 16k 冲突）、queen8-8-9（SAT，100k 冲突预算耗尽）、mdp-28-14-sat（SAT，38k 冲突/5s）。\n2. 只做可证明安全的两类候选：A) 继续降低 propagate 单位成本（watch 迭代/子句访问/blocker 内联），B) 针对 queen 的搜索路径（重启/相位/预算内决策），逐项 A/B；不得引入随机性或非确定性。\n3. 每个候选先跑 5 例差距集与 20 例分层 UNKNOWN 子集，再跑 119 全量；记录 conflicts、PAR-2、gained/lost/status changes。出现任何已解退化立即回退。\n4. 采纳门槛：119 solved ≥27、lost=0、PAR-2 ≤928.98s；同时 native/wasm-gc/js 测试通过，DRUP/check_drup 与确定性检查通过。\n5. 未达门槛的候选按既有契约整体回退并写 no-change；不得放宽预算、timeout 或改写基线。\n6. 采纳后更新 docs/BENCHMARKS.md、119 报告与 PERF-09 证据；代码、测试、证书和原始日志同提交留存。",
       "files": [
@@ -1327,7 +1319,30 @@
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N7/full.json --markdown _build/graph-evidence/N7/full.md && python -c \"import json; d=json.load(open('_build/graph-evidence/N7/full.json')); s=d['summary']['by_timeout'][-1] if 'by_timeout' in d['summary'] else d['summary']; assert s.get('solved', s.get('SAT',0)+s.get('UNSAT',0)) >= 27\"",
       "commit": "",
-      "note": "N5 证明扁平存储有效；PERF-11 显示 propagate 占 73–93%、吞吐仅 MiniSat 的 1/5–1/11。先做传播成本，再处理 queen 的搜索路径。"
+      "note": "复核意见：blocker/删除/重映射无健全性缺陷；queen 模型逐子句校验 0 不满足；确定性 5/5；测试全绿。仅门槛未达与一处大公式精简门控偏差，候选不采纳。"
+    },
+    {
+      "id": "N8",
+      "title": "关闭 mdp-28-14-sat（27/119 差额 1）",
+      "type": "task",
+      "status": "align",
+      "goal": "在 100k 冲突预算内关闭 mdp-28-14-sat，使 119 solved≥27。当前内核实测 >1,187,073 冲突/150s 仍未解；MiniSat22 历史 260,640 冲突/4.34s。",
+      "contract": "",
+      "files": [
+        "src/preprocess.mbt",
+        "src/solver.mbt"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "docs/PERF-11-PROFILE.md"
+      ],
+      "deps": [
+        "N7"
+      ],
+      "accept": "",
+      "commit": "",
+      "note": "候选方向：只放宽 --bounded-preprocess 路径的 VE 常量（PP_MAX_OCCURRENCES 16→128、PP_MAX_RESOLUTION_PAIRS 64→4096、ssr/bve budget 20k→2M），或计划类实例相位/重启调优。证据：_build/graph-evidence/N7/mdp-probe.txt 与 minisat-mdp-5s.json。",
+      "parent": "PERF-09"
     }
   ]
 }
