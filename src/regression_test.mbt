@@ -269,7 +269,9 @@ test "learnt database deletion preserves UNSAT correctness" {
   // PHP(8,7) 在 50k 预算内会触发多次学习库精简；PHP(7,6) 在引入 LBD 重启后
   // 可能在精简阈值前结束，无法覆盖删除路径。
   let clauses = pigeonhole(8, 7)
-  let (result, stats, _) = @src.solve(clauses, budget=50_000)
+  // 默认保留策略下 PHP(8,7) 在 4.6k 冲突内解出，存活学习库未超过 20k 软上限，
+  // 不会触发删除。这里显式收紧软上限，覆盖“删除后仍保持 UNSAT”的路径。
+  let (result, stats, _) = @src.solve(clauses, budget=50_000, max_learnts=2000)
   assert_true(result is @src.Unsat)
   assert_true(stats.deleted_clauses > 0)
   assert_true(stats.learnt_clauses > stats.deleted_clauses)

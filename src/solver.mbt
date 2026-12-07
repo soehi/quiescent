@@ -238,9 +238,10 @@ fn normalize_clauses(input : Array[Clause]) -> (Array[Clause], Int32) raise {
 ///|
 /// 以文字 code（`variable * 2 + negated`）直接索引的 watch 表。
 ///
-/// 槽位 `code` 保存“把该文字置真会触发处理”的子句下标列表，语义与原先以
-/// code 为键的哈希表完全一致；空槽为 `None`，避免为未使用的文字分配列表。
-/// 每个列表内部的插入顺序保持不变，跨槽位的遍历顺序不影响任何判定。
+/// 槽位 `code` 保存“把该文字置真会触发处理”的子句列表，每项为
+/// `[子句下标, blocker_code]` 二元组；blocker 是子句内另一个被监视文字的
+/// code，用于在真值时跳过子句读取。空槽为 `None`，避免为未使用的文字分配
+/// 列表。每个列表内部的插入顺序保持不变，跨槽位的遍历顺序不影响任何判定。
 priv struct WatchTable {
   mut items : Array[Array[Int32]?]
 }
@@ -279,19 +280,26 @@ fn WatchTable::get(self : WatchTable, code : Int32) -> Array[Int32]? {
 }
 
 ///|
-/// 把子句下标追加到该文字 code 的 watch 列表；列表按需创建。
+/// 把一条 watch 追加到该文字 code 的列表。列表按条目存成
+/// `[clause_index, blocker_code, ...]` 两元组：`blocker_code` 是子句内另一个
+/// 被监视文字的 code，blocker 为真时 propagate 无需读取子句即可跳过。
+/// 它不改变单步传播结果，但会改变 watch 迁移时机，从而改变搜索轨迹。
 fn WatchTable::push_code(
   self : WatchTable,
   code : Int32,
   clause_index : Int32,
+  blocker : Int32,
 ) -> Unit {
   if code >= self.items.length() {
     self.grow(code / 2)
   }
   match self.items[code] {
-    Some(list) => list.push(clause_index)
+    Some(list) => {
+      list.push(clause_index)
+      list.push(blocker)
+    }
     None => {
-      let list : Array[Int32] = [clause_index]
+      let list : Array[Int32] = [clause_index, blocker]
       self.items[code] = Some(list)
     }
   }
@@ -302,9 +310,10 @@ fn WatchTable::push_code(
 fn WatchTable::add(
   self : WatchTable,
   lit : Literal,
+  other : Literal,
   clause_index : Int32,
 ) -> Unit {
-  self.push_code(lit_code(lit), clause_index)
+  self.push_code(lit_code(lit), clause_index, lit_code(other))
 }
 
 ///|
@@ -326,20 +335,20 @@ fn WatchTable::for_each(self : WatchTable, f : (Array[Int32]) -> Unit) -> Unit {
 /// 默认求解路径只实例化为按 code 直接索引的 `WatchTable`；白盒测试仍可传入
 /// 原先的 `HashMap` 版本，两种实现语义一致，泛型实例化后热路径不经过哈希。
 priv trait WatchStore {
-  fn watch_add(self : Self, lit : Literal, clause_index : Int32) -> Unit
-  fn watch_add_code(self : Self, code : Int32, clause_index : Int32) -> Unit
+  fn watch_add(self : Self, lit : Literal, other : Literal, clause_index : Int32) -> Unit
+  fn watch_add_code(self : Self, code : Int32, blocker : Int32, clause_index : Int32) -> Unit
   fn watch_get(self : Self, code : Int32) -> Array[Int32]?
   fn watch_for_each(self : Self, f : (Array[Int32]) -> Unit) -> Unit
 }
 
 ///|
-impl WatchStore for WatchTable with fn watch_add(self, lit, clause_index) {
-  self.add(lit, clause_index)
+impl WatchStore for WatchTable with fn watch_add(self, lit, other, clause_index) {
+  self.add(lit, other, clause_index)
 }
 
 ///|
-impl WatchStore for WatchTable with fn watch_add_code(self, code, clause_index) {
-  self.push_code(code, clause_index)
+impl WatchStore for WatchTable with fn watch_add_code(self, code, blocker, clause_index) {
+  self.push_code(code, clause_index, blocker)
 }
 
 ///|
@@ -357,9 +366,12 @@ impl WatchStore for WatchTable with fn watch_for_each(self, f) {
 impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_add(
   self,
   lit,
+  other,
   clause_index,
 ) {
-  self.get_or_init(lit_code(lit), fn() { [] }).push(clause_index)
+  let list = self.get_or_init(lit_code(lit), fn() { [] })
+  list.push(clause_index)
+  list.push(lit_code(other))
 }
 
 ///|
@@ -367,9 +379,12 @@ impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_add(
 impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_add_code(
   self,
   code,
+  blocker,
   clause_index,
 ) {
-  self.get_or_init(code, fn() { [] }).push(clause_index)
+  let list = self.get_or_init(code, fn() { [] })
+  list.push(clause_index)
+  list.push(blocker)
 }
 
 ///|
@@ -397,9 +412,10 @@ impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_for_each
 fn[T : WatchStore] add_watch(
   watches : T,
   lit : Literal,
+  other : Literal,
   clause_index : Int32,
 ) -> Unit {
-  watches.watch_add(lit, clause_index)
+  watches.watch_add(lit, other, clause_index)
 }
 
 ///|
@@ -412,6 +428,7 @@ fn[T : WatchStore] propagate(
   trail : Array[Int32],
   qhead : @ref.Ref[Int32],
   level : Int32,
+  use_blockers : Bool,
 ) -> Int32? {
   // 打包存储的数组直接取出：热循环只做整数下标访问，不构造 `Clause`。
   let literals = clauses.literals
@@ -425,7 +442,20 @@ fn[T : WatchStore] propagate(
     let mut write = 0
     while read < list.length() {
       let ci = list[read]
-      read += 1
+      let blocker = list[read + 1]
+      read += 2
+      // blocker 快速路径：blocker 为真即子句已满足，保留 watch 并跳过子句读取。
+      // blocker 始终是子句内文字，因此该判断与“另一个 watch 为真”同真。
+      // 它不改变单步传播结果，但会改变 watch 迁移时机，从而改变后续搜索轨迹；
+      // CDCL 正确性、冲突检测与模型校验不受影响。
+      let blocker_value = assign[blocker / 2 - 1]
+      if use_blockers &&
+        (if blocker % 2 == 1 { blocker_value == 0 } else { blocker_value == 1 }) {
+        list[write] = ci
+        list[write + 1] = blocker
+        write += 2
+        continue
+      }
       let base = offsets[ci]
       let length = lengths[ci]
       if length < 2 {
@@ -443,7 +473,8 @@ fn[T : WatchStore] propagate(
       let other_value = lit_value_code(assign, other)
       if other_value == 1 {
         list[write] = ci
-        write += 1
+        list[write + 1] = other
+        write += 2
         continue
       }
 
@@ -461,15 +492,17 @@ fn[T : WatchStore] propagate(
         let new_lit = literals[base + replacement]
         literals[base + false_side] = new_lit
         literals[base + replacement] = if false_side == 0 { l0 } else { l1 }
-        watches.watch_add_code(new_lit ^ 1, ci)
+        watches.watch_add_code(new_lit ^ 1, if use_blockers { other } else { new_lit }, ci)
       } else {
         list[write] = ci
-        write += 1
+        list[write + 1] = other
+        write += 2
         if other_value == -1 {
           while read < list.length() {
             list[write] = list[read]
-            read += 1
-            write += 1
+            list[write + 1] = list[read + 1]
+            read += 2
+            write += 2
           }
           while list.length() > write {
             ignore(list.pop())
@@ -1054,9 +1087,9 @@ fn minimize_learnt(
 
 ///|
 /// 在重启后的根层精简学习库，保留原顺序并重映射 watch 与赋值原因。
-/// 第一轮沿用 LBD > 4 的长句删除策略；若给定非负 `limit`，第二轮按 LBD 从高到低
-/// 继续删除可删子句直到存活条数不超过上限。单元、二值、原始子句、仍被原因链
-/// 引用的 locked 子句与 `protect` 指定的刚学到的子句始终保留。
+/// 若给定非负 `limit`，按 LBD 从高到低删除可删子句直到存活条数不超过上限；
+/// 另按 `LBD > 4 且早于最新 20000 条` 删除旧长句。单元、二值、原始子句、
+/// 仍被原因链引用的 locked 子句与 `protect` 指定的刚学到的子句始终保留。
 fn[T : WatchStore] reduce_learnts(
   clauses : ClauseStore,
   lbds : Array[Int32],
@@ -1067,6 +1100,8 @@ fn[T : WatchStore] reduce_learnts(
   proof : ProofOutput,
   limit~ : Int32 = -1,
   between_calls~ : Bool = false,
+  aggressive~ : Bool = false,
+  retain~ : Bool = true,
 ) -> Int32 raise {
   let old_count = clauses.count
   let remap = Array::make(old_count - first_learnt, -1)
@@ -1087,7 +1122,8 @@ fn[T : WatchStore] reduce_learnts(
     if ci != protect &&
       clauses.lengths[ci] > 2 &&
       remap[ci - first_learnt] == -1 {
-      if !between_calls && lbds[ci] > 4 {
+      if (!between_calls && lbds[ci] > 4 && (!retain || ci < old_count - 20000)) ||
+        (aggressive && lbds[ci] > 4) {
         deleted[ci - first_learnt] = true
         live -= 1
       } else if limit >= 0 {
@@ -1096,17 +1132,44 @@ fn[T : WatchStore] reduce_learnts(
     }
   }
   if limit >= 0 && live > limit {
-    // 优先删除高 LBD 子句，同分时删除较早加入的子句。
-    candidates.sort_by(fn(a, b) {
-      if lbds[a] == lbds[b] {
-        a.compare(b)
-      } else {
-        lbds[b].compare(lbds[a])
-      }
-    })
+    // 优先删除高 LBD 子句，同分时删除较早加入的子句。存活数通常只略高于
+    // 上限（每冲突 1 条），此时用线性选择取前 k 名，避免每次精简都对近
+    // 2 万条候选排序；选出的集合与全排序前 k 名完全一致。
     let remove_count = (live - limit).min(candidates.length())
-    for index in 0..<remove_count {
-      deleted[candidates[index] - first_learnt] = true
+    if remove_count > 0 {
+      if remove_count <= 64 {
+        let mut picked = 0
+        while picked < remove_count {
+          let mut best = -1
+          let mut i = 0
+          while i < candidates.length() {
+            let ci = candidates[i]
+            if !deleted[ci - first_learnt] &&
+              (best < 0 ||
+                lbds[ci] > lbds[best] ||
+                (lbds[ci] == lbds[best] && ci < best)) {
+              best = ci
+            }
+            i += 1
+          }
+          if best < 0 {
+            break
+          }
+          deleted[best - first_learnt] = true
+          picked += 1
+        }
+      } else {
+        candidates.sort_by(fn(a, b) {
+          if lbds[a] == lbds[b] {
+            a.compare(b)
+          } else {
+            lbds[b].compare(lbds[a])
+          }
+        })
+        for index in 0..<remove_count {
+          deleted[candidates[index] - first_learnt] = true
+        }
+      }
     }
   }
   let mut kept = first_learnt
@@ -1126,12 +1189,17 @@ fn[T : WatchStore] reduce_learnts(
   }
   watches.watch_for_each(fn(list) {
     let mut write = 0
-    for ci in list {
+    let mut i = 0
+    while i < list.length() {
+      let ci = list[i]
+      let blocker = list[i + 1]
       let next = if ci < first_learnt { ci } else { remap[ci - first_learnt] }
       if next >= 0 {
         list[write] = next
-        write += 1
+        list[write + 1] = blocker
+        write += 2
       }
+      i += 2
     }
     let old_length = list.length()
     list.truncate(write)
@@ -1238,12 +1306,17 @@ fn[T : WatchStore] inprocessing_learned(
   }
   watches.watch_for_each(fn(list) {
     let mut write = 0
-    for index in list {
+    let mut i = 0
+    while i < list.length() {
+      let index = list[i]
+      let blocker = list[i + 1]
       let next = remap[index]
       if next >= 0 {
         list[write] = next
-        write += 1
+        list[write + 1] = blocker
+        write += 2
       }
+      i += 2
     }
     list.truncate(write)
   })
@@ -1448,8 +1521,17 @@ fn solve_core(
         trail.push(code)
       }
     } else {
-      watches.push_code(store.literals[base] ^ 1, clause_index)
-      watches.push_code(store.literals[base + 1] ^ 1, clause_index)
+      let retain = state.retain_mode()
+      watches.push_code(
+        store.literals[base] ^ 1,
+        clause_index,
+        if retain { store.literals[base + 1] } else { store.literals[base] },
+      )
+      watches.push_code(
+        store.literals[base + 1] ^ 1,
+        clause_index,
+        if retain { store.literals[base] } else { store.literals[base + 1] },
+      )
     }
     clause_index += 1
   }
@@ -1558,6 +1640,13 @@ priv struct SearchState {
 }
 
 ///|
+///|
+/// 大公式沿用激进删除与小学习库（传播成本已占主导）；小公式保留最新 20000 条
+/// 学习子句并启用 blocker 快路径。阈值取原始子句数。
+fn SearchState::retain_mode(self : SearchState) -> Bool {
+  self.original_count <= 20_000
+}
+
 fn SearchState::new(
   clauses : Array[Clause],
   max_var : Int32,
@@ -1611,10 +1700,12 @@ fn SearchState::reserve_originals(self : SearchState, count : Int32) -> Int32 {
     i += 1
   }
   self.watches.for_each(fn(list) {
-    for i in 0..<list.length() {
+    let mut i = 0
+    while i < list.length() {
       if list[i] >= start {
         list[i] += count
       }
+      i += 2
     }
   })
   for i in 0..<self.reasons.length() {
@@ -1683,6 +1774,8 @@ fn SearchState::reduce(
   proof : ProofOutput,
   limit : Int32,
   between_calls~ : Bool = false,
+  aggressive~ : Bool = false,
+  retain~ : Bool = true,
 ) -> Int32 raise {
   let removed = reduce_learnts(
     self.clauses,
@@ -1694,6 +1787,8 @@ fn SearchState::reduce(
     proof,
     limit~,
     between_calls~,
+    aggressive~,
+    retain~,
   )
   self.live_learnts -= removed
   removed
@@ -1770,7 +1865,7 @@ fn SearchState::search(
   let mut next_inprocessing = 1000
 
   let root_conflict = propagate(
-    watches, clauses, assign, levels, reasons, trail, qhead, 0,
+    watches, clauses, assign, levels, reasons, trail, qhead, 0, self.retain_mode(),
   )
   stats = { ..stats, propagations: stats.propagations + 1, }
   boundaries[0] = trail.length()
@@ -1787,6 +1882,7 @@ fn SearchState::search(
     stats = { ..stats, propagations: stats.propagations + 1, }
     let conflict = propagate(
       watches, clauses, assign, levels, reasons, trail, qhead, decision_level,
+      self.retain_mode(),
     )
     // 根层学习子句可能推出更多永久赋值。进入下一决策层前更新边界。
     if decision_level == 0 {
@@ -1824,7 +1920,7 @@ fn SearchState::search(
           return (Unknown("冲突预算 \{budget} 已耗尽"), stats, [])
         }
         if stats.conflicts >= next_deadline_check {
-          next_deadline_check = stats.conflicts + 256
+          next_deadline_check = stats.conflicts + 16
           match deadline_reason(deadline) {
             Some(reason) => return (Unknown(reason), stats, [])
             None => ()
@@ -1847,7 +1943,7 @@ fn SearchState::search(
         // 子句等原因导致仍无法降到上限以下，则不加入该子句并返回 Unknown。
         // 默认 0 关闭该路径，不改变任何既有统计与证明输出。
         if hard_max_learnts > 0 && self.live_learnts >= hard_max_learnts {
-          let removed = self.reduce(-1, proof, hard_max_learnts)
+          let removed = self.reduce(-1, proof, hard_max_learnts, aggressive=true)
           stats = { ..stats, deleted_clauses: stats.deleted_clauses + removed, }
           if self.live_learnts >= hard_max_learnts {
             return (
@@ -1916,8 +2012,19 @@ fn SearchState::search(
           peak_learnt_clauses: stats.peak_learnt_clauses.max(self.live_learnts),
         }
         if learnt.length() > 1 {
-          add_watch(watches, negate_lit(learnt[0]), new_index)
-          add_watch(watches, negate_lit(learnt[1]), new_index)
+          let retain = self.retain_mode()
+          add_watch(
+            watches,
+            negate_lit(learnt[0]),
+            if retain { learnt[1] } else { learnt[0] },
+            new_index,
+          )
+          add_watch(
+            watches,
+            negate_lit(learnt[1]),
+            if retain { learnt[0] } else { learnt[1] },
+            new_index,
+          )
         }
         // unit 和 asserting literal 均在回溯后入 trail；unit 明确使用 level 0。
         enqueue_learnt(
@@ -1957,23 +2064,39 @@ fn SearchState::search(
           // Luby 截止点立即重复触发。
           restart_index += 1
           next_restart = stats.conflicts + 100 * luby(2, restart_index)
-          // 学习库精简只在 restart 时触发：例行精简每 500 次冲突最多一次，
-          // 存活条数超过 max_learnts 时无条件触发。根层仍被引用为原因的子句
-          // （locked）与当前新学子句受保护。
-          if stats.conflicts >= next_cleanup ||
-            (max_learnts >= 0 && self.live_learnts > max_learnts) {
-            let removed = self.reduce(new_index, proof, max_learnts)
+          // 小公式保留最新 20000 条学习子句，只在超过软上限时精简；大公式
+          // 沿用“每 500 次冲突例行精简”的激进策略，避免传播被大学习库拖慢。
+          let retain = self.retain_mode()
+          if (max_learnts >= 0 && self.live_learnts > max_learnts) ||
+            (!retain && stats.conflicts >= next_cleanup) {
+            let removed = self.reduce(new_index, proof, max_learnts, retain~)
             stats = {
               ..stats,
               deleted_clauses: stats.deleted_clauses + removed,
             }
-            next_cleanup = stats.conflicts + 500
+            if !retain {
+              next_cleanup = stats.conflicts + 500
+            }
           }
-        } else if max_learnts >= 0 &&
-          decision_level == 0 &&
-          self.live_learnts > max_learnts {
-          let removed = self.reduce(new_index, proof, max_learnts)
+        } else if decision_level == 0 &&
+          (self.retain_mode() || stats.conflicts >= next_cleanup) &&
+          ((max_learnts >= 0 && self.live_learnts > max_learnts) ||
+            (hard_max_learnts > 0 && self.live_learnts >= hard_max_learnts)) {
+          let limit = if hard_max_learnts > 0 &&
+            (max_learnts < 0 || hard_max_learnts <= max_learnts) {
+            hard_max_learnts
+          } else {
+            max_learnts
+          }
+          let removed = self.reduce(
+            new_index,
+            proof,
+            limit,
+            aggressive=hard_max_learnts > 0 && limit == hard_max_learnts,
+            retain=self.retain_mode(),
+          )
           stats = { ..stats, deleted_clauses: stats.deleted_clauses + removed, }
+          next_cleanup = stats.conflicts + 500
         }
         Continue
       }

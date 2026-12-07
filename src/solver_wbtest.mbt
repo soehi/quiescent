@@ -16,16 +16,16 @@ test "debug internal" {
   let qhead = @ref.Ref(0)
   assign[0] = 1
   trail.push(lit_code(literal(1)))
-  add_watch(watches, negate_lit(clauses[1].literals[0]), 1)
-  add_watch(watches, negate_lit(clauses[1].literals[1]), 1)
-  add_watch(watches, negate_lit(clauses[2].literals[0]), 2)
-  add_watch(watches, negate_lit(clauses[2].literals[1]), 2)
+  add_watch(watches, negate_lit(clauses[1].literals[0]), clauses[1].literals[1], 1)
+  add_watch(watches, negate_lit(clauses[1].literals[1]), clauses[1].literals[0], 1)
+  add_watch(watches, negate_lit(clauses[2].literals[0]), clauses[2].literals[1], 2)
+  add_watch(watches, negate_lit(clauses[2].literals[1]), clauses[2].literals[0], 2)
   assert_eq(lit_code(literal(1)), 2)
   assert_eq(lit_code(negate_lit(literal(1))), 3)
-  assert_eq(watches.get_or_default(lit_code(literal(1)), []), [2])
+  assert_eq(watches.get_or_default(lit_code(literal(1)), []), [2, 4])
 
   let conflict = propagate(
-    watches, store, assign, levels, reasons, trail, qhead, 0,
+    watches, store, assign, levels, reasons, trail, qhead, 0, true,
   )
   assert_eq(conflict, None)
   assert_eq(assign, [1, 1])
@@ -60,17 +60,17 @@ test "watch migration skips false literals and preserves two watches" {
   ]
   let qhead = @ref.Ref(0)
 
-  add_watch(watches, negate_lit(literal(1)), 0)
-  add_watch(watches, negate_lit(literal(2)), 0)
+  add_watch(watches, negate_lit(literal(1)), literal(2), 0)
+  add_watch(watches, negate_lit(literal(2)), literal(1), 0)
   assert_eq(
-    propagate(watches, store, assign, levels, reasons, trail, qhead, 0),
+    propagate(watches, store, assign, levels, reasons, trail, qhead, 0, true),
     None,
   )
   assert_eq(store.to_literals(0)[0], literal(3))
   assert_eq(lit_value_code(assign, store.literals[store.offsets[0]]), 0)
   assert_eq(lit_value_code(assign, store.literals[store.offsets[0] + 1]), 0)
-  assert_eq(watches.get_or_default(lit_code(negate_lit(literal(2))), []), [0])
-  assert_eq(watches.get_or_default(lit_code(negate_lit(literal(3))), []), [0])
+  assert_eq(watches.get_or_default(lit_code(negate_lit(literal(2))), []), [0, 2])
+  assert_eq(watches.get_or_default(lit_code(negate_lit(literal(3))), []), [0, 4])
   assert_eq(watches.get_or_default(lit_code(negate_lit(literal(4))), []), [])
 }
 
@@ -262,7 +262,7 @@ test "learnt database reduction keeps protected clauses" {
   ]
   let lbds = [1, 1, 9, 2, 8, 8, 8]
   let reasons = [5, -1, 0]
-  let watched = [2, 3, 4, 5, 6]
+  let watched = [2, 4, 3, 4, 4, 4, 5, 4, 6, 4]
   let watches : @hashmap.HashMap[Int32, Array[Int32]] = @hashmap.HashMap([
     (3, watched),
   ])
@@ -284,6 +284,7 @@ test "learnt database reduction keeps protected clauses" {
     1,
     6,
     Drup(fn(line) { deleted.push(line) }),
+    aggressive=true,
   )
   assert_eq(removed, 1)
   assert_eq(store.count, 6)
@@ -293,14 +294,14 @@ test "learnt database reduction keeps protected clauses" {
     ci += 1
   }
   assert_eq(lbds, [1, 1, 9, 2, 8, 8])
-  assert_eq(watched, [2, 3, 4, 5])
+  assert_eq(watched, [2, 4, 3, 4, 4, 4, 5, 4])
   assert_eq(reasons, [4, -1, 0])
   assert_eq(deleted, ["d 1 2 4 0\n"])
 
   // 第二次压缩仍从原始子句之后开始，原因与 watch 继续使用新下标。
-  let removed = reduce_learnts(store, lbds, watches, reasons, 1, 3, NoProof)
+  let removed = reduce_learnts(store, lbds, watches, reasons, 1, 3, NoProof, aggressive=true)
   assert_eq(removed, 1)
   assert_eq(store.count, 5)
-  assert_eq(watched, [2, 3, 4])
+  assert_eq(watched, [2, 4, 3, 4, 4, 4])
   assert_eq(reasons, [4, -1, 0])
 }
