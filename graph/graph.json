@@ -1366,6 +1366,28 @@
       "commit": "75d7726",
       "note": "复核·N9（opus）过；合并 6f7e5b6（仅 docs/RELEASE-1.0-AUDIT.md、docs/ROADMAP.md）。证据 .graph/evidence/N9/（diff.patch、accept.log）。非阻塞记录：943.74s 与 timeout=0 并置的精度措辞、本证据包已补。",
       "parent": "PERF-09"
+    },
+    {
+      "id": "N10",
+      "title": "mdp-28-14-sat 结构化预处理",
+      "type": "task",
+      "status": "align",
+      "goal": "在 100k 预算内关闭 mdp-28-14-sat：试结构化/预处理路线（放大 BVE resolvent 宽度与 occurrence 上限、SSR 强化、冗余子句），搜索启发式路线已由 N8 证伪。",
+      "contract": "",
+      "files": [
+        "src/preprocess.mbt"
+      ],
+      "readonly": [
+        "docs/PERF-11-PROFILE.md",
+        "_build/graph-evidence/N8/logs/variant-sweep.md"
+      ],
+      "deps": [
+        "N8"
+      ],
+      "accept": "",
+      "commit": "",
+      "note": "N8 变体 v0-v7 全在 100k 预算耗尽；VE 预研在 resolvent 宽度 48、预算 2M 下只消除 5 个变量。下一试宽度 128-256 与 occurrence 256，先量化消除数再决定是否进搜索对照。",
+      "parent": "PERF-09"
     }
   ]
 }
