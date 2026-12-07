@@ -774,3 +774,59 @@ python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence
 | 状态变化 | — | 2 例 unknown → timeout（批量运行时超过 `bench_public.py` 的 timeout+5 s 进程看门狗；单独复测两例分别在 6.6 s / 6.1 s 内退出，与对照 7.2 s / 5.2 s 同量级，属环境抖动） |
 
 结论：no-change。无已解退化、PAR-2 改善 0.52%，但 solved 仍为 22，未达契约要求的 solved≥24；候选代码已整体回退，未合入 `main`。候选差异见 `_build/graph-evidence/N2/candidate.patch` 与 `watch_test.mbt.snapshot`，原始日志见 `_build/graph-evidence/N2/{ab-candidate,throughput,full,test-*.log,bench-incremental.log}`。
+
+## 18. N3 文字频次相位初始化（no-change）
+
+日期：2026-12-07。实验分支 `task/N3`（基线 `03afe4f`），候选改 `src/solver.mbt` 与 `src/incremental.mbt`，并新增 `src/phase_test.mbt` 五项回归。119 全量门槛未达 solved≥24，且 9 个断言精确搜索路径/模型的现有测试在合法路径变化下失败；按契约回退源码，本仓库只提交本节 no-change 记录。候选差异见 `_build/graph-evidence/N3/candidate.patch` 与 `phase_test.mbt.snapshot`，全部日志见 `_build/graph-evidence/N3/`。
+
+实验内容：在一次性 `solve_core` 建立 `SearchState` 之后、增量 `Solver` 首次安装原句时，统计输入原句每个变量的正/负文字出现次数：负出现严格多于正出现时 `saved[v]=true`（首决策赋假），否则 `saved[v]=false`（首决策赋真，与既有默认一致）。实现只做按变量下标的数组遍历，不依赖哈希迭代顺序；增量用私有 `phase_initialized` 标志只初始化一次，`clear_learnts` 后重置；未新增公开 API 或 CLI。
+
+语义回归（候选工作树实测）：
+
+| 检查 | 结果 |
+| --- | --- |
+| `moon build --target native --release` | rc=0 |
+| `moon test --target native` | 165 tests, 156 passed, 9 failed（rc=2） |
+| `moon test --target wasm-gc --release` | 163 tests, 154 passed, 9 failed（rc=2） |
+| `moon test --target js` | 163 tests, 154 passed, 9 failed（rc=2） |
+| php_8_7 默认 `--drup` + `check_drup.py` | exit 20；`VERIFIED: 17042 additions, 13690 deletions` |
+| php_8_7 `--drup --inprocessing` + `check_drup.py` | exit 20；`VERIFIED: 17042 additions, 16435 deletions` |
+| `check_determinism.py --runs 3`（php_7_6、php_8_7、random_3sat_n100_m420_s1） | `RESULT: deterministic`（每例 3/3 一致） |
+| `bench_incremental.exe` | rc=0；增量/全新路径各轮 UNSAT/SAT 结论一致，SAT model valid，UNSAT core=[1] |
+
+9 个失败测试都是对既定搜索路径、具体模型或冲突数的断言，相位初值改变后判定与模型仍语义正确，但这些精确期望不同；失败位置：`src/minimize_test.mbt:47`、`src/industrial_test.mbt:11`、`src/industrial_test.mbt:34`、`src/hard_limit_test.mbt:311`、`src/drup_test.mbt:25`、`src/drup_test.mbt:37`、`src/api_coverage_test.mbt:70`、`src/api_coverage_test.mbt:94`、`src/solver_wbtest.mbt:138`。新增 `src/phase_test.mbt` 覆盖多数极性、平局/默认、确定性、增量首次状态与假设路径，在 native 与 wasm-gc/js 均通过（计入上述 156/154）。
+
+119 全量（`budget=100000`、`timeout=5s`、`repetitions=1`、`--skip-minisat`；基线 `PERF-08/run/raw-results.json`，对比工具 `PERF-09/compare_full.py`）：
+
+| 变体 | solved | PAR-2 | gained | lost | status changes |
+| --- | ---: | ---: | --- | --- | ---: |
+| 基线 PERF-08 | 22 | 980.13s | — | — | — |
+| N3 候选 | 22 | 979.93s | `[]` | `[]` | 0 |
+
+候选无已解退化、PAR-2 改善 0.02%，但 solved 仍为 22，未达契约要求的 solved≥24；现有测试门槛（native/wasm-gc/js 160/158/158 全过）也未满足。因此按契约回退源码，仅保留本节记录。回退后最终树实测：
+
+| 检查 | 结果 |
+| --- | --- |
+| `moon build --target native --release` | rc=0 |
+| `moon test --target native` | 160 tests, 160 passed（rc=0） |
+| `moon test --target wasm-gc --release` | 158 tests, 158 passed（rc=0） |
+| `moon test --target js` | 158 tests, 158 passed（rc=0） |
+| php_8_7 默认/`--inprocessing` DRUP | exit 20；`VERIFIED: 8497 additions, 7700/7717 deletions` |
+| `check_determinism.py --runs 3` | `RESULT: deterministic` |
+| `bench_incremental.exe` | rc=0 |
+| 119 全量 | solved 22、PAR-2 979.56s；gained `[]`、lost `[]`、status changes 0 |
+
+复现命令（候选阶段）：
+
+```text
+moon build --target native --release
+moon test --target native
+moon test --target wasm-gc --release
+moon test --target js
+python -I -B scripts/check_drup.py examples/bench/industrial/php/php_8_7.cnf <proof>
+python -I -B scripts/check_determinism.py --runs 3 --budget 100000 --cli <cli> --instance <cnf>
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N3/full-final.json
+python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/N3/full-final.json
+```
+
+结论：no-change。频次相位初始化未提高 119 的 solved 数，且改变小实例搜索路径导致 9 个现有精确期望测试失败；候选代码已整体回退，未合入 `main`。候选差异与全部日志留在 `_build/graph-evidence/N3/`。
