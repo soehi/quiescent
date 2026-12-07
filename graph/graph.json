@@ -1179,6 +1179,33 @@
       "commit": "027c3c2",
       "note": "复核·N2（opus）通过：blocker 候选语义全绿（167/165/165、A/B 6/6、22 已解 stats 一致、DRUP 同哈希、确定性/增量通过），固定预算吞吐 queen −39.5%、php −44.4%，但 119 仍 22 solved、PAR-2 974.98s，未达 ≥24；按契约整体回退，仅提交 docs/BENCHMARKS.md 第 17 节 no-change（027c3c2）。风险：5 例 5s 封顶使墙钟口径偏弱；PAR-2 改善含 watchdog 截断成分；accept.log 不完整；候选补丁需配 watch_test 快照。",
       "parent": "PERF-11"
+    },
+    {
+      "id": "N3",
+      "title": "按文字频次初始化相位",
+      "type": "task",
+      "status": "done",
+      "goal": "用输入子句的文字出现频次选择初始极性，验证能否补上 MiniSat 多解的 SAT 实例",
+      "contract": "1. 在初始化搜索状态时统计输入原句中每个变量的正/负出现次数，按多数极性设置 saved[v]（负出现更多则初始赋 false，否则 true）；确定性、不依赖哈希迭代顺序，不新增 API/CLI。2. 允许改变搜索路径与冲突数，但 result 结论一致、SAT 模型 satisfies、DRUP 合法、增量与假设路径正确、确定性回归通过。3. 测试：现有 160/158/158 全过；新增 phase 初始化回归；php_8_7 默认与 --inprocessing 证书合法。4. 直接跑 119（100k/5s/1 次，skip-minisat）：solved ≥24、已解不退化、PAR-2 ≤ +2% 才采纳；否则回退并记录 no-change。5. 采纳时更新 docs/BENCHMARKS.md；候选阶段日志必须留存。",
+      "files": [
+        "src/solver.mbt",
+        "src/incremental.mbt",
+        "src/phase_test.mbt",
+        "docs/BENCHMARKS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_public.py",
+        "scripts/bench_gate.py",
+        "docs/bench-baseline.json"
+      ],
+      "deps": [
+        "N2"
+      ],
+      "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N3/full-final.json --markdown _build/graph-evidence/N3/full-final.md; rc=$?; test $rc -le 1",
+      "commit": "d7c8de5",
+      "note": "复核·N3（opus）通过：候选相位逻辑只改 saved 初值、确定性、无 API；9 个失败均为固定搜索路径/模型/学习子句断言（minimize_test:47、industrial_test:11/34、hard_limit_test:311、drup_test:25/37、api_coverage_test:70/94、solver_wbtest:138），非求解错误；候选 119 22/979.93、最终 22/979.56，无 gained/lost；回退树 160/158/158、DRUP/确定性/增量全过。已回退，仅文档 no-change（d7c8de5）。遗留：.graph 的 accept.log 119 标注错（真实在 full-final-reverted.*）；文档复现未显式引用 reverted 文件；候选一次性路径基于预处理后子句，措辞“输入原句”不精确。",
+      "parent": "N2"
     }
   ]
 }
