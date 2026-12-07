@@ -1365,7 +1365,7 @@
       ],
       "accept": "python -I -B -c \"import pathlib; a=pathlib.Path('docs/RELEASE-1.0-AUDIT.md').read_text(encoding='utf-8'); r=pathlib.Path('docs/ROADMAP.md').read_text(encoding='utf-8'); assert '26/119' in a and '948.46' in a and 'mdp-28-14-sat' in a; assert '26/119' in r and 'mdp-28-14-sat' in r; assert '928.98' in a and '928.98' in r; print('docs updated')\"",
       "commit": "75d7726",
-      "note": "复核·N9（opus）结论：过。内容与范围正确，验收独立复现；2 项非阻塞记录（证据包补全、943.74s 与 timeout=0 并置的精度措辞），已记入 note。",
+      "note": "复核·N9（opus）过；合并 6f7e5b6（仅 docs/RELEASE-1.0-AUDIT.md、docs/ROADMAP.md）。证据 .graph/evidence/N9/（diff.patch、accept.log）。非阻塞记录：943.74s 与 timeout=0 并置的精度措辞、本证据包已补。",
       "parent": "PERF-09"
     }
   ]
