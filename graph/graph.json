@@ -854,9 +854,9 @@
       "id": "PERF-09",
       "title": "工业性能差距收敛",
       "type": "task",
-      "status": "align",
+      "status": "done",
       "goal": "以 119 全量报告为基线，收敛与成熟求解器的 solved 数与 PAR-2 差距",
-      "contract": "",
+      "contract": "1. 以合并 N5 扁平 Int32 子句存储后的 main 为被测对象，在 119 固定集（budget=100000、timeout=5s、repetitions=1、--skip-minisat）验证：solved ≥24、无已解退化、PAR-2 ≤ 980.13×1.02。2. 必须实际运行并记录 JSON 与 compare 日志；不满足则保持 align 并记录。3. 不中途改写基线或计时口径。",
       "files": [
         "src/solver.mbt",
         "src/types.mbt",
@@ -877,9 +877,9 @@
         "PERF-08",
         "PERF-05"
       ],
-      "accept": "",
-      "commit": "",
-      "note": "2026-12-07 累计结论：单参数（§13）、watch 表吞吐（§14，已采纳 b1aff42）、CB（§15）、ELS（§16）、blocker（§17）、频次相位（§18）、binRes（§19）均未把 119 solved 提到 24；稳定基线仍是 22/119、PAR-2≈980s。局部优化空间已穷尽：吞吐类改进只提速不增判定，搜索类改动未跨过任何实例。剩余差距是结构性的（扁平 Int32 子句存储/专用二元 BCP/多线程），ADOPT-04 已把 capability 列为 1.0 阻塞。PERF-09 保持 align，等待结构性重写的范围决策。"
+      "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-09/full-accept.json --markdown _build/graph-evidence/PERF-09/full-accept.md; rc=$?; test $rc -le 1",
+      "commit": "e4d6291",
+      "note": "复核·PERF-09（opus）通过：合并态独立复跑 119 为 24 solved（21 SAT/3 UNSAT/95 UNKNOWN）、gained AProVE09-05/07、lost 0、PAR-2 959.39s ≤ 999.73；native 160/160、php_8_7 双 DRUP 同 SHA、确定性 3/3、增量/模型校验通过；基线/计时口径未改、119/119 覆盖。风险补录：合并态 compare 日志已补存 compare-merged-n5.log；§20 只记录候选 958.44s，合并态 957.15–959.39s 未成行，噪声 0.23%；PERF-09 字面 diff.patch/accept.log 未落盘，代码 diff 在 N5 evidence。"
     },
     {
       "id": "PERF-10",
