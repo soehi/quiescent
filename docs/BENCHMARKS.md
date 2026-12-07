@@ -1033,3 +1033,37 @@ python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence
 `queen8-8-9` 关闭；`mdp-28-14-sat` 在本内核下需要 >1,187,073 冲突，远超 100k 预算，
 5s/100k 内不可达，差额由 N8 节点追踪。MiniSat22 在本机当前状态下 5s 内也不再解出该实例
 与 `countbitssrl016`（15s 宽限下 5.8–7.6s）。
+## 23. N8 mdp-28-14-sat 搜索策略（no-change）
+
+日期：2026-12-07。实验分支 `task/N8`（基线 `a5c044e`，含 N7 采纳与 N9 文档刷新）。
+候选只在 `src/solver.mbt` 加一个编译期变体开关，覆盖重启（仅 Luby / 仅 LBD / Luby 单位
+512）、变量衰减（0.85 / 0.99）、EMA（alpha=0.4）、LBD 阈值（0.9）。未新增公开 API，
+未改默认路径；全部变体构建为独立二进制 `main-v0..v7.exe`。
+
+`mdp-28-14-sat` 上 `budget=100000`、`timeout=60s` 的确定性对照：
+
+| 变体 | 含义 | 结果 | conflicts | decisions |
+| --- | --- | --- | ---: | ---: |
+| v0 | 基线（无变体） | unknown | 100,001 | 106,326 |
+| v1 | 仅 Luby 重启（关 LBD） | unknown | 100,001 | 106,326 |
+| v2 | 仅 LBD 重启（关 Luby） | unknown | 100,001 | 101,051 |
+| v3 | Luby 单位 512 | unknown | 100,001 | 102,190 |
+| v4 | 变量衰减 0.85 | unknown | 100,001 | 108,387 |
+| v5 | 默认 EMA alpha 0.4 | unknown | 100,001 | 104,400 |
+| v6 | LBD 阈值 0.9 | unknown | 100,001 | 106,326 |
+| v7 | 变量衰减 0.99 | unknown | 100,001 | 106,139 |
+
+结论：不采纳，候选整体回退，本节仅留 no-change 记录。八个变体都在 100k 预算内耗尽，
+无一到达解点；此前 150s 探针实测该实例需 >1,187,073 冲突（N7 证据
+`mdp-probe.txt`）。重启/衰减/EMA/LBD 阈值这一族搜索策略（本扫描未含相位策略）不能把 mdp 的冲突路径
+压低到 100k 以内。由于 mdp 在 100k 预算内不可达，本节点门槛（solved>=27）不可能由
+该策略族达成，因此未对变体补跑 119 全量；文中 26 是 N7 采纳基线的数字，不是变体实测。
+按契约第 5 条整体回退，源码树保持 N7 采纳态。证据：`_build/graph-evidence/N8/`（变体二进制、`logs/variant-sweep.md`、
+`full-v0.json`、`candidate.patch`）。mdp 的进一步方向需要结构性编码/预处理或不同于
+当前内核的搜索核心，单独留作开放项。
+
+附注（复核记录）：`full-v0.json` 是本机负载下的 v0 119 记录，solved=25；其中 AProVE09-07
+在 5s 限下为 unknown/17,169 冲突/5,035ms，同一二进制在 60s 口径下为 17,447 冲突/2.52s
+解出。该 25 属计时抖动，基线与门槛数字仍取 main 的 26。扫描工作树中默认构建路径
+`_build/native/release/build/cmd/main/main.exe` 在扫描期间为 v7 变体，全部结论均以显式
+`main-vN.exe` 为准；证据目录为 `_build/graph-evidence/N8/`。
