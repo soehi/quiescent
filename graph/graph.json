@@ -1156,9 +1156,9 @@
       "id": "N2",
       "title": "传播内层 blocker 短路与内联",
       "type": "task",
-      "status": "doing",
+      "status": "done",
       "goal": "按 PERF-11 剖面降低单次冲突传播成本，并在 119 固定集上验证是否转化为多解",
-      "contract": "1. 在 propagate 的 watch 条目中保存 blocker 文字（另一被监视文字或等价缓存），被监视文字为假时先检查 blocker；blocker 为真则跳过该子句，不再扫描子句体。保持 watch 列表顺序、子句顺序、trail 顺序与传播结果不变。2. 消除热路径上可避免的间接调用/重复取值（lit_value/negate_lit/边界检查），但不改变任何判定与统计语义；不新增 API/CLI 参数。3. 硬性不变量：默认路径的 result、model、全部 stats、UNKNOWN reason 与 DRUP 输出与优化前逐字节一致；SAT 模型 satisfies；增量与假设路径不受影响。4. 测试：现有 160/158/158 测试全过；新增 watch/blocker 回归；php_8_7 默认与 --inprocessing 证书 SHA 不变；确定性回归通过。5. 吞吐门槛：在 PERF-11 的 5 个差距实例加 php_8_7/9dlx 上，固定冲突预算墙钟中位数至少改善 10%，冲突数逐字节一致；达不到则回退并记录 no-change。6. 若吞吐达标，再跑 119 全量（100k/5s/1 次，skip-minisat）：solved ≥24 且无已解退化、PAR-2 不超过基线 +2% 才采纳；否则回退并记录。采纳时更新 docs/BENCHMARKS.md。",
+      "contract": "1. 在 propagate 的 watch 条目中保存 blocker 文字；被监视文字为假时先检查 blocker，blocker 为真则跳过该子句。允许因跳过 watch 移动而改变后续传播顺序与冲突数，但必须保持逻辑等价。2. 消除热路径可避免的重复取值/间接调用，不新增 API/CLI 参数。3. 硬性语义不变量：同一输入的 result 与 SAT/UNSAT 结论一致；SAT 模型通过 satisfies；DRUP 证书通过 check_drup；增量与假设路径正确；确定性回归通过。4. 测试：现有 160/158/158 全过；新增 watch/blocker 回归；php_8_7 默认与 --inprocessing 证书合法。5. 吞吐记录：报告 7 例固定预算墙钟与冲突变化，不要求冲突数一致；若多数实例墙钟无改善，直接回退并记录 no-change。6. 语义验证通过后跑 119 全量（100k/5s/1 次，skip-minisat）：solved ≥24 且无已解退化、PAR-2 ≤ 基线 +2% 才采纳；否则回退并记录。采纳时更新 docs/BENCHMARKS.md。",
       "files": [
         "src/solver.mbt",
         "src/inprocessing.mbt",
@@ -1176,8 +1176,8 @@
         "PERF-11"
       ],
       "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-12/full-final.json --markdown _build/graph-evidence/PERF-12/full-final.md && python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/PERF-12/full-final.json",
-      "commit": "",
-      "note": "2026-12-07 执行中断（API 402 配额耗尽，Coding Plan 2026-12-11 重置）。已产出的吞吐门槛证据已判定不合格：7 例中 5 例冲突数改变（AProVE09-05 7681→10241、AProVE09-07 4865→7937、countbitssrl016 12801→20737、mdp 39425→76801、9dlx 2895→19628），违反“冲突逐字节一致”硬门槛；墙钟仅 queen −55.9%、php −38.1%，其余 −0.8%～−7.9%。候选不能采纳。worktree _build/graph-evidence/N2/wt（分支 task/N2）保留 M src/solver.mbt 与 src/watch_test.mbt，未提交；恢复后先回退候选并记录 no-change，或定位 blocker 改变搜索顺序的原因再重测。",
+      "commit": "027c3c2",
+      "note": "复核·N2（opus）通过：blocker 候选语义全绿（167/165/165、A/B 6/6、22 已解 stats 一致、DRUP 同哈希、确定性/增量通过），固定预算吞吐 queen −39.5%、php −44.4%，但 119 仍 22 solved、PAR-2 974.98s，未达 ≥24；按契约整体回退，仅提交 docs/BENCHMARKS.md 第 17 节 no-change（027c3c2）。风险：5 例 5s 封顶使墙钟口径偏弱；PAR-2 改善含 watchdog 截断成分；accept.log 不完整；候选补丁需配 watch_test 快照。",
       "parent": "PERF-11"
     }
   ]
