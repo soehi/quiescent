@@ -1293,7 +1293,7 @@
       "id": "N7",
       "title": "N7 学习库分族与 blocker：关闭 countbits/queen（26/119）",
       "type": "task",
-      "status": "check",
+      "status": "done",
       "goal": "在 N5 的 24/119 基线上关闭 countbitssrl016、queen8-8-9，保持 lost=0，119 solved 达到 26；mdp-28-14-sat 的差额由 N8 追踪。",
       "contract": "1. 基线 N5 合并态 939807e：119 solved=24、PAR-2 957.15s、lost=0。\\n2. 候选只做可证明安全的两类改动：A) 降低 propagate 单位成本（watch 二元组/blocker 内联/精简线性选择）；B) 学习库分族（>20000 子句走基线激进删除，<=20000 保留最新 20000 条）。不得引入随机性。\\n3. 每个候选先跑 5 例差距集，再跑 119 全量；记录 conflicts、PAR-2、gained/lost。出现已解退化立即回退。\\n4. 校准后采纳门槛（operator 决定 2026-12-07）：119 solved>=26、lost=0、timeout=0；native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过。PAR-2 作为报告值不设门槛（原 27 与 928.98s 的组合在固定 2×timeout 计分下不可达）。\\n5. 采纳后更新 docs/BENCHMARKS.md、证据与合并提交；原 27 目标差额由 N8 追踪。",
       "files": [
@@ -1318,8 +1318,8 @@
         "PERF-11"
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N7/full.json --markdown _build/graph-evidence/N7/full.md && python -c \"import json; d=json.load(open(_build/graph-evidence/N7/full.json)); s=d[summary][by_timeout][-1] if by_timeout in d[summary] else d[summary]; assert s.get(solved, s.get(SAT,0)+s.get(UNSAT,0)) >= 26\"",
-      "commit": "75372bf",
-      "note": "operator 校准门槛后采纳。合并提交 21373eb；复核独立复跑 26/119、PAR-2 943.74s、lost=[]、模型校验通过；测试 native 160/160、wasm-gc/js 158/158；确定性 5 实例 ×3 一致。候选补丁与证据保留在 _build/graph-evidence/N7/ 与 task/N7 分支。mdp 差额转 N8。；失效：契约变更（节点更新（title、goal、contract、accept、note））；需复核。"
+      "commit": "21373eb",
+      "note": "采纳收口：门槛校准由 operator 决定；候选合并 21373eb，main 6e41f1e。"
     },
     {
       "id": "N8",
