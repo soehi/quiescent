@@ -1325,7 +1325,7 @@
       "id": "N8",
       "title": "关闭 mdp-28-14-sat（27/119 差额 1）",
       "type": "task",
-      "status": "doing",
+      "status": "review",
       "goal": "在 100k 冲突预算内关闭 mdp-28-14-sat，使 119 solved≥27。当前内核实测 >1,187,073 冲突/150s 仍未解；MiniSat22 历史 260,640 冲突/4.34s。",
       "contract": "1. 基线 main 7512eae：119 solved=26（22 SAT/4 UNSAT）、lost=0、timeout=0；mdp-28-14-sat 在 budget=100000 内预算耗尽，150s 实测仍需 >1,187,073 冲突仍未解。\\n2. 只做确定性搜索策略候选：重启策略（Luby 单位/LBD 触发条件）、相位策略（初始相位/重相位）、决策启发（VSIDS/EMA 及其组合）；不得引入随机性；不得放宽 budget 或 timeout。\\n3. 每个候选先在 mdp-28-14-sat 上以 budget=100000、timeout=60s 记录冲突数与结果，再跑 5 例差距集与 119 全量；出现任何已解退化立即回退。\\n4. 采纳门槛：119 solved>=27、lost=0、timeout=0；native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过。PAR-2 作为报告值不设门槛。\\n5. 未达门槛的候选整体回退并写 no-change（与 N7 同口径）；达成则更新 docs/BENCHMARKS.md 新增一节并记录证据。",
       "files": [
@@ -1341,7 +1341,7 @@
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N8/full.json && python -I -B -c \"import json; d=json.load(open('_build/graph-evidence/N8/full.json')); s=d['summary']['by_timeout'][-1] if 'by_timeout' in d['summary'] else d['summary']; assert s.get('solved', s.get('SAT',0)+s.get('UNSAT',0)) >= 27\"",
       "commit": "",
-      "note": "派发执行·N8（sonnet），分支 task/N8；与 N9 文件不重叠，人工确认无共享符号。",
+      "note": "复核·N8（opus）审核中；执行交付 task/N8 b870f3c（仅 docs/BENCHMARKS §23，源码回退）。",
       "parent": "PERF-09"
     },
     {
