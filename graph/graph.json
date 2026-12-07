@@ -1293,7 +1293,7 @@
       "id": "N7",
       "title": "追平剩余 3 实例至 27/119",
       "type": "task",
-      "status": "review",
+      "status": "done",
       "goal": "在 N5 的 24/119 基线上关闭 countbitssrl016、queen8-8-9、mdp-28-14-sat 三个差距实例，达到 solved≥27 且 PAR-2≤928.98s",
       "contract": "1. 基线为 N5 合并态：119 solved=24、PAR-2≈958.5s、gained AProVE09-05/07、lost 0；剩余 countbitssrl016（UNSAT，5s 内 16k 冲突）、queen8-8-9（SAT，100k 冲突预算耗尽）、mdp-28-14-sat（SAT，38k 冲突/5s）。\n2. 只做可证明安全的两类候选：A) 继续降低 propagate 单位成本（watch 迭代/子句访问/blocker 内联），B) 针对 queen 的搜索路径（重启/相位/预算内决策），逐项 A/B；不得引入随机性或非确定性。\n3. 每个候选先跑 5 例差距集与 20 例分层 UNKNOWN 子集，再跑 119 全量；记录 conflicts、PAR-2、gained/lost/status changes。出现任何已解退化立即回退。\n4. 采纳门槛：119 solved ≥27、lost=0、PAR-2 ≤928.98s；同时 native/wasm-gc/js 测试通过，DRUP/check_drup 与确定性检查通过。\n5. 未达门槛的候选按既有契约整体回退并写 no-change；不得放宽预算、timeout 或改写基线。\n6. 采纳后更新 docs/BENCHMARKS.md、119 报告与 PERF-09 证据；代码、测试、证书和原始日志同提交留存。",
       "files": [
@@ -1318,8 +1318,8 @@
         "PERF-11"
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N7/full.json --markdown _build/graph-evidence/N7/full.md && python -c \"import json; d=json.load(open('_build/graph-evidence/N7/full.json')); s=d['summary']['by_timeout'][-1] if 'by_timeout' in d['summary'] else d['summary']; assert s.get('solved', s.get('SAT',0)+s.get('UNSAT',0)) >= 27\"",
-      "commit": "",
-      "note": "复核意见：blocker/删除/重映射无健全性缺陷；queen 模型逐子句校验 0 不满足；确定性 5/5；测试全绿。仅门槛未达与一处大公式精简门控偏差，候选不采纳。"
+      "commit": "75372bf",
+      "note": "no-change 收口：候选 ba06925 保留在 task/N7 分支，main 保持 N5 基线；差额 mdp 转入 N8。"
     },
     {
       "id": "N8",
