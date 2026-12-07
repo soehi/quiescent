@@ -1341,7 +1341,7 @@
       ],
       "accept": "",
       "commit": "",
-      "note": "候选方向：只放宽 --bounded-preprocess 路径的 VE 常量（PP_MAX_OCCURRENCES 16→128、PP_MAX_RESOLUTION_PAIRS 64→4096、ssr/bve budget 20k→2M），或计划类实例相位/重启调优。证据：_build/graph-evidence/N7/mdp-probe.txt 与 minisat-mdp-5s.json。",
+      "note": "预研：放宽 bounded VE 常量（occurrences 128、pairs 4096、resolvent 48、budget 2M）后 mdp 仍只消除 5 个变量，预算 100k 耗尽；消解子句宽度是瓶颈，VE 不可行。证据 _build/graph-evidence/N8/ve-attempt.md。待对齐方向：计划类实例的相位/重启/决策策略或结构化编码。",
       "parent": "PERF-09"
     }
   ]
