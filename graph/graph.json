@@ -1238,6 +1238,36 @@
       "commit": "4efa079",
       "note": "复核·N4（opus）通过：binRes 只删下标≥1文字、断言保留、二元见证与不动点正确、RUP 输出合法；三目标测试与 php_8_7/Steiner/Break DRUP 通过；候选 119 22/976.44、最终 22/978.20，无 gained/lost，未达 ≥24，按契约回退，仅文档 4efa079。风险：.graph accept.log 的 final 119 标签错（真实在 full-final-reverted.*）；solve_with_proof 增量轨迹非 DRUP，未来扩展需重评。",
       "parent": "N3"
+    },
+    {
+      "id": "N5",
+      "title": "扁平 Int32 子句存储",
+      "type": "task",
+      "status": "done",
+      "goal": "用打包 Int32 子句存储替换逐子句对象数组，降低传播/冲突分析的间接访问成本",
+      "contract": "1. 保持公开 API 与 `Clause` 输入/输出不变；在 solver 内部引入打包存储（例如 `literals: Array[Int32]` 文字编码 + offsets/lengths + learnt 标记，或等价 SoA），由输入 `Array[Clause]` 构建。watch、reason、reduce、inprocessing、增量 add_clause、clear/reset 全部改为操作打包存储；原句区/学习区边界语义不变。2. 默认路径行为逐字段不变：result、SAT 模型、全部 Statistics、UNKNOWN reason、DRUP 输出与优化前逐字节一致（watch 顺序与子句顺序保持）；确定性通过。3. 所有测试通过（native 160、wasm-gc release/js 158）；如个别白盒测试直接依赖旧内部表示，只能做等价语义更新并在文档登记。4. 固定预算吞吐：PERF-11 的 5 实例 + php_8_7、9dlx 墙钟中位数至少改善 10%，冲突数一致；否则回退并记录 no-change。5. 吞吐达标后再跑 119（100k/5s/1 次，skip-minisat）：solved ≥24、无已解退化、PAR-2 ≤ +2% 才采纳；否则回退并记录。6. 采纳时更新 docs/BENCHMARKS.md；候选日志留存。",
+      "files": [
+        "src/solver.mbt",
+        "src/incremental.mbt",
+        "src/inprocessing.mbt",
+        "src/types.mbt",
+        "src/solver_wbtest.mbt",
+        "docs/BENCHMARKS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_public.py",
+        "scripts/bench_gate.py",
+        "docs/bench-baseline.json",
+        "docs/api-baseline.txt"
+      ],
+      "deps": [
+        "N4"
+      ],
+      "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N5/full-final.json --markdown _build/graph-evidence/N5/full-final.md; rc=$?; test $rc -le 1",
+      "commit": "4f52c0e",
+      "note": "复核·N5（opus）通过：范围 5 文件、API 基线 157 行不变；ClauseStore 四数组/压缩/重映射/增量/预处理审计无缺陷；6 文件语义逐字节一致、php_8_7 证书同 SHA、确定性/增量通过；独立 119 solved 24（gained AProVE09-05/07、lost 0）、PAR-2 958.54；交替墙钟 −80.9%。风险：compact 峰值双份文字数组、O(n) 压缩成本、set_codes 缺防御断言、证据 accept.log 汇总空。",
+      "parent": "N4"
     }
   ]
 }
