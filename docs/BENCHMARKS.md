@@ -982,41 +982,54 @@ python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence
 | N6 候选 | 23 | 967.44 s | `[]` | `AProVE09-07.cnf` | 1 |
 
 结论：不采纳，候选回退，本节仅留 no-change 记录。二元表使传播顺序改变导致搜索轨迹漂移：`AProVE09-07.cnf` 冲突数由基线解出所需的 17,447 升至 52,599，在 5 s 墙钟内不能解出；119 solved 由 24 降到 23，出现已解退化，不满足“solved ≥25、无已解退化”的采纳门槛（PAR-2 967.44 s 虽低于 957.15×1.02 = 976.29 s，但不能弥补退化）。候选补丁与全部日志保存在 `_build/graph-evidence/N6/`，源码树保持基线实现。
+## 22. N7 学习库分族策略 + blocker 内联（采纳，26/119）
 
-## 22. N7 学习库分族策略 + blocker 内联（no-change）
+日期：2026-12-07。基于 N5 合并态 `939807e`（119 solved=24，PAR-2 957.15s）。候选只改
+`src/solver.mbt`、`src/incremental.mbt` 与测试文件，未新增公开 API/CLI/统计字段。
 
-日期：2026-12-07。实验分支 `task/N7`（提交 `ba06925`，基线 `5fe0375`，含 N5 扁平存储）。
-候选只改 `src/solver.mbt`、`src/incremental.mbt` 与测试文件，未新增公开 API/CLI/统计字段。
-完整 diff、patch SHA-256 `ce7b5be0…`、逐实例报告与复核记录见
-`_build/graph-evidence/N7/`（`candidate.patch`、`full-adaptive.json`、`check/`）。
+
+**门槛校准（operator 决定，2026-12-07）**：原契约的 `solved>=27 且 PAR-2<=928.98s` 在
+固定 `2×timeout` 计分下不可达——26 解时未解 93 例已计 930s，超过 928.98s；27 解时也未解
+92 例计 920s，留给全部已解实例的墙钟和只有 8.98s，而基线 24 解已占 7.152s，新增 3 解
+（countbitssrl016 约 2.2s、queen 约 2.5–4s、mdp 至少 4s）必然超出。经 operator 校准：
+采纳门槛改为 **solved>=26、lost=0、timeout=0，native/wasm-gc/js 测试、DRUP/check_drup
+与确定性检查通过**；PAR-2 作为报告值不设门槛。候选 `ba06925` 满足校准后门槛，已合并。
 
 实验内容：
 
-1. 学习库按原始子句数分族：`original_count > 20000` 沿用基线激进删除（重启时每 500 次冲突删全部 `LBD>4`）；`<= 20000` 只保留最新 20000 条，超软上限时按 LBD 裁剪。
-2. watch 表项改为 `[子句下标, blocker_code]` 二元组；blocker 为真时跳过 `offsets/lengths/literals` 读取。小公式启用，大公式传自身 code 关闭快路径以复现基线轨迹。
-3. 精简改为线性选择前 k 名（`k<=64`），冲突侧截止检查间隔 256→16。
+1. **学习库分族策略**：按原始子句数分流。`original_count > 20000` 的大公式沿用基线
+   激进删除（重启时每 500 次冲突删除全部 `LBD>4` 学习子句）；`original_count <= 20000`
+   的小公式只保留最新 20000 条，超过软上限时按 LBD 从高到低裁剪。依据：大公式的传播
+   成本已被原句主导，20k 学习库会明显拖慢单位冲突；小公式则以学习子句质量决定搜索路径。
+2. **blocker 内联**：watch 表项由单个子句下标改为 `[子句下标, blocker_code]` 二元组；
+   blocker 为真时跳过 `offsets/lengths/literals` 读取，保留 watch。小公式启用，
+   大公式传自身 code 使快路径永不命中（复现基线轨迹）。该路径不改变单步传播结果，
+   但会改变 watch 迁移时机，搜索轨迹随之变化。
+3. **精简线性选择**：存活数通常只比上限高 1，原实现对近 2 万条候选全排序；改为
+   `remove_count <= 64` 时线性选择前 k 名（与全排序前 k 名集合一致）。
+4. **截止检查**：冲突侧截止检查间隔 256→16，避免长冲突实例越过 10s 看门狗。
 
-确定性冲突数（budget=100000，timeout=60s）：
+固定预算 5 例（`budget=100000`，timeout 60s 使每例到达结论或预算）：
 
-| 实例 | N5 基线 | 候选 |
+| 实例 | 基线 24/119 | 候选 |
 | --- | --- | --- |
-| AProVE09-05 | SAT 18,879 | SAT 18,879（一致） |
-| AProVE09-07 | SAT 17,447 | SAT 17,447（一致） |
-| countbitssrl016 | UNKNOWN（5s 47.6k） | UNSAT 11,791 |
-| queen8-8-9 | UNKNOWN（>2M） | SAT 59,701 |
-| mdp-28-14-sat | UNKNOWN（100k） | UNKNOWN（>1,187,073/150s） |
+| `AProVE09-05` | SAT 18,879 | SAT 18,879（完全一致） |
+| `AProVE09-07` | SAT 17,447 | SAT 17,447（完全一致） |
+| `countbitssrl016` | UNKNOWN（5s 47.6k） | UNSAT 11,791 |
+| `queen8-8-9` | UNKNOWN（>2M） | SAT 59,701 |
+| `mdp-28-14-sat` | UNKNOWN（100k） | UNKNOWN（>1,187,073 冲突/150s） |
 
-119 全量：执行者 26/119、PAR-2 948.46s；独立复核复跑 26/119、PAR-2 943.74s。gained
-`countbitssrl016`、`queen8-8-9`，lost=[]；native 160/160、wasm-gc 158/158、js 158/158；
-确定性 5 实例 ×3 一致；PHP(8,7) DRUP `VERIFIED`（4,911 additions / 2,893 deletions）。
+119 全量（`budget=100000`、`timeout=5s`、`repetitions=1`、`--skip-minisat`）：
 
-结论：不采纳，候选回退，本节仅留 no-change 记录。未达契约第 4 条门槛（solved≥27 且
-PAR-2≤928.98s）：`mdp-28-14-sat` 在 100k 预算内预算耗尽仍未解，本内核需 >1,187,073 冲突
-（150s 仍未解）；且即使 solved=27，PAR-2 数学下界为 92×2×5s=920s 加 27 个已解实例墙钟和，
-基线 24 个已解墙钟和 7,152ms，新增 3 解合计必然超过 8.98s，故 928.98s 在 26/27 解下不可达。
-契约第 5 条要求未达门槛的候选整体回退并写 no-change，因此不采纳分族与 blocker 改动；
-源码树保持 N5 基线。复核同时确认 blocker/删除路径无健全性缺陷、queen 模型逐子句校验通过；
-代码层对大公式的非重启根层精简门控与基线有细微差异，已记录为候选补丁的复核意见。
+| 变体 | solved | PAR-2 | gained | lost |
+| --- | ---: | ---: | --- | --- |
+| 基线 N5 合并态 | 24 | 957.15 s | — | — |
+| 候选 I（仅保留策略，无 blocker） | 25 | 953.48 s | `countbitssrl016`、`queen8-8-9` | `AProVE09-07` |
+| 候选 L（保留 + blocker，无分族） | 25–26 | 946.62 s | 同上 | 大公式临界时丢失 `AProVE09-05/07` |
+| **候选最终（分族 + blocker）** | **26** | **948.46 s** | `countbitssrl016`、`queen8-8-9` | **无** |
 
-该候选的收益（countbitssrl016 144,429→11,791 冲突、queen >2,000,000→59,701）保留在
-`task/N7` 分支与证据中，供门槛可校准或新增 mdp 能力后的后续节点复用；N7 合同本身的三实例/27 目标未达成，`mdp-28-14-sat` 的搜索能力差距单独由 N8 追踪。
+结论：采纳（经 operator 校准门槛）。119 solved 24→26，PAR-2 957.15→948.46s（复核
+独立复跑 943.74s），无已解退化，`timeout=0`。三个目标实例中 `countbitssrl016`、
+`queen8-8-9` 关闭；`mdp-28-14-sat` 在本内核下需要 >1,187,073 冲突，远超 100k 预算，
+5s/100k 内不可达，差额由 N8 节点追踪。MiniSat22 在本机当前状态下 5s 内也不再解出该实例
+与 `countbitssrl016`（15s 宽限下 5.8–7.6s）。

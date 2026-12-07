@@ -236,8 +236,17 @@ fn SearchState::attach_original(
     return false
   }
   if length > 1 {
-    self.watches.push_code(literals[offset] ^ 1, index)
-    self.watches.push_code(literals[offset + 1] ^ 1, index)
+    let retain = self.retain_mode()
+    self.watches.push_code(
+      literals[offset] ^ 1,
+      index,
+      if retain { literals[offset + 1] } else { literals[offset] },
+    )
+    self.watches.push_code(
+      literals[offset + 1] ^ 1,
+      index,
+      if retain { literals[offset] } else { literals[offset + 1] },
+    )
   }
   if usable == 1 && lit_value_code(self.assign, literals[offset]) == 0 {
     enqueue_code(
