@@ -427,13 +427,17 @@ def _posix_wait(proc, timeout_ms, max_rss_kb):
         return status, usage, False, vm_peak_kb
 
     while True:
+        # 先采样再回收：wait4(WNOHANG) 一旦返回 pid，/proc/<pid>/status 就随
+        # 回收消失；把 VmPeak 采样放在回收之前，可多覆盖一个轮询窗口，降低
+        # “子进程触及上限后快速退出”时的采样竞态。真正的高水位仍由自检子
+        # 进程在 MemoryError 后继续存活 5 秒来保证（见 _self_test）。
+        if max_rss_kb > 0:
+            vm = _proc_vm_peak_kb(pid)
+            if vm:
+                vm_peak_kb = vm if vm_peak_kb is None else max(vm_peak_kb, vm)
         wpid, status, usage = os.wait4(pid, os.WNOHANG)
         if wpid == pid:
             return status, usage, False, vm_peak_kb
-        if max_rss_kb > 0:
-            vm = _proc_vm_peak_kb(pid)
-            if vm is not None:
-                vm_peak_kb = vm if vm_peak_kb is None else max(vm_peak_kb, vm)
         if deadline is not None and time.monotonic() >= deadline:
             try:
                 os.killpg(pid, signal.SIGKILL)
@@ -700,9 +704,16 @@ def _self_test(as_json):
     # 按 1 MiB 递增提交：Windows 的 ProcessMemoryLimit 在提交超限时让分配
     # 失败而不是直接杀进程，逐块提交才能把作业峰值推到上限附近，供包装器
     # 依据“非零退出 + 峰值接近上限”分类为 memory。
+    #
+    # 竞态根治：POSIX 分类依赖 /proc/<pid>/status 的 VmPeak 高水位，包装器
+    # 每 10ms 采样一次。原先 `except MemoryError: sys.exit(1)` 会让子进程
+    # 在触及上限后立即退出，wait4 回收与采样竞态，偶发把 memory/137 误判为
+    # ok/1。现在把 sleep 放在 except 之外：无论是否命中上限，子进程都先存活
+    # 5 秒再退出，VmPeak 在整个窗口内可读，137/memory 判定确定化。
     alloc_code = (
         "import sys, time\n"
         "chunks = []\n"
+        "hit = False\n"
         "try:\n"
         "    for _ in range(256):\n"
         "        buf = bytearray(1024 * 1024)\n"
@@ -710,8 +721,9 @@ def _self_test(as_json):
         "            buf[i] = 1\n"
         "        chunks.append(buf)\n"
         "except MemoryError:\n"
-        "    sys.exit(1)\n"
-        "time.sleep(2)\n"
+        "    hit = True\n"
+        "time.sleep(5)\n"
+        "sys.exit(1 if hit else 0)\n"
     )
     result = run_case(
         "memory",

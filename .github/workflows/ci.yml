@@ -44,10 +44,13 @@ jobs:
       # runner 上验证 setsid + RLIMIT_AS + killpg 的整树清理路径。
       #   1) timeout + tree-kill 冒烟：Linux/macOS 都适用（不依赖 RLIMIT_AS）；
       #   2) memory 硬限冒烟：仅 Linux（Darwin 不执行 RLIMIT_AS），分配子进程
-      #      在捕获 MemoryError 后先存活数秒再退出，规避 run_with_limits.py 依赖
-      #      /proc VmPeak 采样的竞态，使 137/memory 判定稳定；
-      #   3) 内置 --self-test 全量自检：Linux 通过；macOS 因 Darwin 不支持
-      #      RLIMIT_AS 而在 memory 用例抛错，属已知平台限制（记录见 docs）。
+      #      在捕获 MemoryError 后先存活数秒再退出，使 137/memory 判定稳定；
+      #   3) 内置 --self-test 全量自检：Linux 硬门控全部用例
+      #      （timeout/memory/passthrough/tree-kill，缺一即失败）。memory 用例的
+      #      /proc VmPeak 采样竞态已在 run_with_limits.py 内根治（自检子进程在
+      #      MemoryError 后存活 ≥5s，且包装器先采样再 wait4 回收），不再依赖白名单；
+      #      macOS 因 Darwin 不支持 RLIMIT_AS 而在 memory 用例抛错，仅当精确的
+      #      darwin + preexec + memory 异常签名命中时才按已知平台限制放行（警告可见）。
       - name: POSIX timeout + tree-kill smoke (setsid + killpg)
         if: runner.os != 'Windows'
         shell: bash
@@ -201,17 +204,18 @@ jobs:
           cases = {c.get("name"): bool(c.get("ok")) for c in data.get("cases", [])}
           for name in sorted(cases):
               print("[%s] %s" % ("PASS" if cases[name] else "FAIL", name))
-          # memory 用例依赖 /proc VmPeak 采样，与“子进程触及上限后快速退出”存在竞态（Linux 偶发
-          # 误判 ok/1）。其内存证明由竞态加固的 memory smoke 独立承担，故此处只对稳定用例硬门控。
-          must = ["timeout", "passthrough", "tree-kill"]
-          missing = [n for n in must if cases.get(n) is not True]
-          if cases.get("memory") is not True:
-              print("NOTE: self-test memory case did not report memory/137 (known /proc VmPeak")
-              print("sampling race); memory/137 is proven deterministically by the memory smoke step.")
+          # Linux 全量硬门控：memory 用例的 /proc VmPeak 采样竞态已在 run_with_limits.py
+          # 内根治（自检子进程在 MemoryError 后存活 ≥5s），timeout/memory/passthrough/
+          # tree-kill 缺一即失败，不再有白名单或 NOTE 放行。
+          required = ["timeout", "memory", "passthrough", "tree-kill"]
+          missing = [n for n in required if cases.get(n) is not True]
           if missing:
-              print("FAIL: stable self-test cases failed:", missing)
+              print("FAIL: self-test cases failed or missing:", missing)
               sys.exit(1)
-          print("self-test stable cases ok:", must)
+          if data.get("self_test") != "pass":
+              print("FAIL: self-test did not report pass:", data.get("self_test"))
+              sys.exit(1)
+          print("self-test all cases ok:", required)
           sys.exit(0)
           PY
           "$py" -I -B _build/rwl_selftest_check.py
