@@ -1,11 +1,27 @@
 ///|
 /// 顺序 watched-literal CDCL 内核。watch 表以“已为 true 的 trail code”为键，
 /// 表项是被监视文字取反后会触发处理的子句下标。
-fn lit_value(assign : Array[Int32], lit : Literal) -> Int32 {
-  let value = assign[lit.variable - 1]
+fn negate_lit(lit : Literal) -> Literal {
+  { variable: lit.variable, negated: !lit.negated, }
+}
+
+///|
+fn lit_code(lit : Literal) -> Int32 {
+  lit.variable * 2 + lit.negated.to_int()
+}
+
+///|
+fn literal_from_code(code : Int32) -> Literal {
+  { variable: code / 2, negated: code % 2 == 1, }
+}
+
+///|
+/// 以 `lit_code` 编码求值；与 `lit_value` 逐分支等价，但只做整数下标访问。
+fn lit_value_code(assign : Array[Int32], code : Int32) -> Int32 {
+  let value = assign[code / 2 - 1]
   if value == -1 {
     0
-  } else if lit.negated {
+  } else if code % 2 == 1 {
     if value == 0 {
       1
     } else {
@@ -19,18 +35,171 @@ fn lit_value(assign : Array[Int32], lit : Literal) -> Int32 {
 }
 
 ///|
-fn negate_lit(lit : Literal) -> Literal {
-  { variable: lit.variable, negated: !lit.negated, }
+/// 打包子句存储：全部文字以 `lit_code` 连续存放在 `literals` 中，按子句
+/// 下标用 `offsets`/`lengths` 定位；`learnt` 与求解器中的 `lbds` 平行。
+///
+/// 子句顺序、子句内文字顺序与外层 `Array[Clause]` 完全一致；原句区与学习区
+/// 的边界仍由调用方的 `first_learnt` 维护。watch 与原因链只保存子句下标。
+priv struct ClauseStore {
+  mut count : Int32
+  mut literals : Array[Int32]
+  mut offsets : Array[Int32]
+  mut lengths : Array[Int32]
+  mut learnt : Array[Bool]
 }
 
 ///|
-fn lit_code(lit : Literal) -> Int32 {
-  lit.variable * 2 + lit.negated.to_int()
+fn ClauseStore::new() -> ClauseStore {
+  { count: 0, literals: [], offsets: [], lengths: [], learnt: [], }
 }
 
 ///|
-fn literal_from_code(code : Int32) -> Literal {
-  { variable: code / 2, negated: code % 2 == 1, }
+fn ClauseStore::from_clauses(clauses : Array[Clause]) -> ClauseStore {
+  let store = ClauseStore::new()
+  for clause in clauses {
+    store.push_literals(clause.literals, clause.learnt)
+  }
+  store
+}
+
+///|
+/// 追加一条子句（文字由 `Literal` 数组编码）。只读取输入数组，不持有引用。
+fn ClauseStore::push_literals(
+  self : ClauseStore,
+  literals : Array[Literal],
+  learnt : Bool,
+) -> Unit {
+  self.offsets.push(self.literals.length())
+  self.lengths.push(literals.length())
+  self.learnt.push(learnt)
+  for lit in literals {
+    self.literals.push(lit_code(lit))
+  }
+  self.count += 1
+}
+
+///|
+/// 把一条子句写到预留的空槽位；文字追加到 `literals` 末尾。
+fn ClauseStore::set_clause(
+  self : ClauseStore,
+  index : Int32,
+  clause : Clause,
+) -> Unit {
+  self.offsets[index] = self.literals.length()
+  self.lengths[index] = clause.literals.length()
+  self.learnt[index] = clause.learnt
+  for lit in clause.literals {
+    self.literals.push(lit_code(lit))
+  }
+}
+
+///|
+/// 覆盖一条子句的文字（仅用于去重收缩），长度同步更新。
+fn ClauseStore::set_codes(
+  self : ClauseStore,
+  index : Int32,
+  codes : Array[Int32],
+) -> Unit {
+  let offset = self.offsets[index]
+  let length = codes.length()
+  let mut k = 0
+  while k < length {
+    self.literals[offset + k] = codes[k]
+    k += 1
+  }
+  self.lengths[index] = length
+}
+
+///|
+fn ClauseStore::to_literals(
+  self : ClauseStore,
+  index : Int32,
+) -> Array[Literal] {
+  let output : Array[Literal] = []
+  let offset = self.offsets[index]
+  let length = self.lengths[index]
+  let mut k = 0
+  while k < length {
+    output.push(literal_from_code(self.literals[offset + k]))
+    k += 1
+  }
+  output
+}
+
+///|
+fn ClauseStore::to_clause(self : ClauseStore, index : Int32) -> Clause {
+  { literals: self.to_literals(index), learnt: self.learnt[index], }
+}
+
+///|
+/// 在 `start` 处插入 `count` 个空槽位（供增量追加原句），已有子句的相对
+/// 顺序不变；文字数组不动，已有子句的 offsets 保持有效。
+fn ClauseStore::insert_gap(
+  self : ClauseStore,
+  start : Int32,
+  count : Int32,
+) -> Unit {
+  let old_count = self.count
+  let new_count = old_count + count
+  let offsets : Array[Int32] = Array::make(new_count, 0)
+  let lengths : Array[Int32] = Array::make(new_count, 0)
+  let learnt : Array[Bool] = Array::make(new_count, false)
+  let mut i = 0
+  while i < start {
+    offsets[i] = self.offsets[i]
+    lengths[i] = self.lengths[i]
+    learnt[i] = self.learnt[i]
+    i += 1
+  }
+  while i < old_count {
+    offsets[i + count] = self.offsets[i]
+    lengths[i + count] = self.lengths[i]
+    learnt[i + count] = self.learnt[i]
+    i += 1
+  }
+  self.count = new_count
+  self.offsets = offsets
+  self.lengths = lengths
+  self.learnt = learnt
+}
+
+///|
+/// 按保留顺序压缩学习区，`deleted` 以 `first_learnt` 为零点。
+/// 原句区始终保留；返回压缩后的子句总数。
+fn ClauseStore::compact(
+  self : ClauseStore,
+  first_learnt : Int32,
+  deleted : Array[Bool],
+) -> Int32 {
+  let old_count = self.count
+  let literals : Array[Int32] = []
+  let offsets : Array[Int32] = []
+  let lengths : Array[Int32] = []
+  let learnt : Array[Bool] = []
+  let mut ci = 0
+  while ci < old_count {
+    let keep = ci < first_learnt || !deleted[ci - first_learnt]
+    if keep {
+      let offset = self.offsets[ci]
+      let length = self.lengths[ci]
+      offsets.push(literals.length())
+      lengths.push(length)
+      learnt.push(self.learnt[ci])
+      let mut k = 0
+      while k < length {
+        literals.push(self.literals[offset + k])
+        k += 1
+      }
+    }
+    ci += 1
+  }
+  let kept = offsets.length()
+  self.count = kept
+  self.literals = literals
+  self.offsets = offsets
+  self.lengths = lengths
+  self.learnt = learnt
+  kept
 }
 
 ///|
@@ -158,6 +327,7 @@ fn WatchTable::for_each(self : WatchTable, f : (Array[Int32]) -> Unit) -> Unit {
 /// 原先的 `HashMap` 版本，两种实现语义一致，泛型实例化后热路径不经过哈希。
 priv trait WatchStore {
   fn watch_add(self : Self, lit : Literal, clause_index : Int32) -> Unit
+  fn watch_add_code(self : Self, code : Int32, clause_index : Int32) -> Unit
   fn watch_get(self : Self, code : Int32) -> Array[Int32]?
   fn watch_for_each(self : Self, f : (Array[Int32]) -> Unit) -> Unit
 }
@@ -165,6 +335,11 @@ priv trait WatchStore {
 ///|
 impl WatchStore for WatchTable with fn watch_add(self, lit, clause_index) {
   self.add(lit, clause_index)
+}
+
+///|
+impl WatchStore for WatchTable with fn watch_add_code(self, code, clause_index) {
+  self.push_code(code, clause_index)
 }
 
 ///|
@@ -185,6 +360,16 @@ impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_add(
   clause_index,
 ) {
   self.get_or_init(lit_code(lit), fn() { [] }).push(clause_index)
+}
+
+///|
+#warnings("-unused_value")
+impl WatchStore for @hashmap.HashMap[Int32, Array[Int32]] with fn watch_add_code(
+  self,
+  code,
+  clause_index,
+) {
+  self.get_or_init(code, fn() { [] }).push(clause_index)
 }
 
 ///|
@@ -220,7 +405,7 @@ fn[T : WatchStore] add_watch(
 ///|
 fn[T : WatchStore] propagate(
   watches : T,
-  clauses : Array[Clause],
+  clauses : ClauseStore,
   assign : Array[Int32],
   levels : Array[Int32],
   reasons : Array[Int32],
@@ -228,6 +413,10 @@ fn[T : WatchStore] propagate(
   qhead : @ref.Ref[Int32],
   level : Int32,
 ) -> Int32? {
+  // 打包存储的数组直接取出：热循环只做整数下标访问，不构造 `Clause`。
+  let literals = clauses.literals
+  let offsets = clauses.offsets
+  let lengths = clauses.lengths
   while qhead.val < trail.length() {
     let code = trail[qhead.val]
     qhead.val += 1
@@ -237,20 +426,22 @@ fn[T : WatchStore] propagate(
     while read < list.length() {
       let ci = list[read]
       read += 1
-      let clause = clauses[ci]
-      if clause.literals.length() < 2 {
+      let base = offsets[ci]
+      let length = lengths[ci]
+      if length < 2 {
         continue
       }
-      let l0 = clause.literals[0]
-      let l1 = clause.literals[1]
-      let l0_false = lit_code(negate_lit(l0)) == code
-      let l1_false = lit_code(negate_lit(l1)) == code
+      let l0 = literals[base]
+      let l1 = literals[base + 1]
+      let l0_false = (l0 ^ 1) == code
+      let l1_false = (l1 ^ 1) == code
       if l0_false == l1_false {
         continue
       }
       let false_side = if l0_false { 0 } else { 1 }
       let other = if l0_false { l1 } else { l0 }
-      if lit_value(assign, other) == 1 {
+      let other_value = lit_value_code(assign, other)
+      if other_value == 1 {
         list[write] = ci
         write += 1
         continue
@@ -258,24 +449,23 @@ fn[T : WatchStore] propagate(
 
       let mut replacement = -1
       let mut k = 2
-      while k < clause.literals.length() {
+      while k < length {
         // 标准两 watch 不变量：false 不迁移，true 和 undefined 可迁移。
-        if lit_value(assign, clause.literals[k]) != -1 {
+        if lit_value_code(assign, literals[base + k]) != -1 {
           replacement = k
           break
         }
         k += 1
       }
       if replacement >= 0 {
-        let new_lit = clause.literals[replacement]
-        clause.literals[false_side] = new_lit
-        clause.literals[replacement] = if false_side == 0 { l0 } else { l1 }
-        add_watch(watches, negate_lit(new_lit), ci)
+        let new_lit = literals[base + replacement]
+        literals[base + false_side] = new_lit
+        literals[base + replacement] = if false_side == 0 { l0 } else { l1 }
+        watches.watch_add_code(new_lit ^ 1, ci)
       } else {
         list[write] = ci
         write += 1
-        let value = lit_value(assign, other)
-        if value == -1 {
+        if other_value == -1 {
           while read < list.length() {
             list[write] = list[read]
             read += 1
@@ -286,12 +476,12 @@ fn[T : WatchStore] propagate(
           }
           return Some(ci)
         }
-        if value == 0 {
-          let v = other.variable - 1
-          assign[v] = if other.negated { 0 } else { 1 }
+        if other_value == 0 {
+          let v = other / 2 - 1
+          assign[v] = if other % 2 == 1 { 0 } else { 1 }
           levels[v] = level
           reasons[v] = ci
-          trail.push(lit_code(other))
+          trail.push(other)
         }
       }
     }
@@ -460,7 +650,7 @@ fn var_heap_bump_ema(
 /// 第一 UIP 分析。所有登记的 seen 变量，包括异常路径，均在返回前清 false。
 fn analyze(
   conflict : Int32,
-  clauses : Array[Clause],
+  clauses : ClauseStore,
   levels : Array[Int32],
   reasons : Array[Int32],
   trail : Array[Int32],
@@ -480,25 +670,31 @@ fn analyze(
   let mut first = true
   while first || path_count > 0 {
     first = false
-    for q in clauses[ci].literals {
-      if lit_code(q) == p_code {
+    let base = clauses.offsets[ci]
+    let length = clauses.lengths[ci]
+    let mut k = 0
+    while k < length {
+      let q_code = clauses.literals[base + k]
+      k += 1
+      if q_code == p_code {
         continue
       }
-      let v = q.variable - 1
+      let q_variable = q_code / 2
+      let v = q_variable - 1
       if seen[v] || levels[v] == 0 {
         continue
       }
       seen[v] = true
       to_clear.push(v)
       if ema_alpha == 0.0 {
-        var_heap_bump(activity, order, q.variable, increment)
+        var_heap_bump(activity, order, q_variable, increment)
       } else {
-        var_heap_bump_ema(activity, order, q.variable, ema_alpha)
+        var_heap_bump_ema(activity, order, q_variable, ema_alpha)
       }
       if levels[v] == level {
         path_count += 1
       } else {
-        learnt.push(q)
+        learnt.push(literal_from_code(q_code))
       }
     }
     let mut found = false
@@ -581,6 +777,29 @@ fn enqueue_learnt(
 }
 
 ///|
+/// 按文字 code 入队；与 `enqueue_learnt` 的赋值、层、原因与 trail 写入等价。
+fn enqueue_code(
+  code : Int32,
+  assign : Array[Int32],
+  levels : Array[Int32],
+  reasons : Array[Int32],
+  trail : Array[Int32],
+  level : Int32,
+  clause_index : Int32,
+) -> Unit raise {
+  let v = code / 2 - 1
+  if assign[v] != -1 {
+    raise ParseError(
+      "内部错误：断言文字已赋值 var=\{code / 2} value=\{assign[v]} level=\{level}",
+    )
+  }
+  assign[v] = if code % 2 == 1 { 0 } else { 1 }
+  levels[v] = level
+  reasons[v] = clause_index
+  trail.push(code)
+}
+
+///|
 fn cancel_until(
   target : Int32,
   trail : Array[Int32],
@@ -627,6 +846,51 @@ fn validate_model(input : Array[Clause], model : Array[Literal]) -> Unit raise {
       raise ParseError("MODEL_UNSAT")
     }
   }
+}
+
+///|
+/// 与 `validate_model` 等价的打包存储版本：按子句顺序检查文字范围与满足性。
+fn validate_model_packed(
+  clauses : ClauseStore,
+  model : Array[Literal],
+) -> Unit raise {
+  let mut ci = 0
+  while ci < clauses.count {
+    let base = clauses.offsets[ci]
+    let length = clauses.lengths[ci]
+    let mut k = 0
+    while k < length {
+      let v = clauses.literals[base + k] / 2
+      if v < 1 || v > model.length() {
+        raise ParseError("MODEL_MISSING")
+      }
+      k += 1
+    }
+    let mut satisfied = false
+    k = 0
+    while k < length {
+      let code = clauses.literals[base + k]
+      let v = code / 2
+      let value = model[v - 1]
+      if value.variable == v && value.negated == (code % 2 == 1) {
+        satisfied = true
+        break
+      }
+      k += 1
+    }
+    if !satisfied {
+      raise ParseError("MODEL_UNSAT")
+    }
+    ci += 1
+  }
+}
+
+///|
+/// `SearchState::search` 的模型校验输入：一次性路径使用公开的原始子句数组，
+/// 增量路径直接校验打包存储，避免每次求解重建 `Array[Clause]`。
+priv enum ModelInput {
+  RawClauses(Array[Clause])
+  PackedClauses(ClauseStore)
 }
 
 ///|
@@ -678,7 +942,7 @@ fn clause_lbd(
 /// 使用显式栈而非递归，遍历顺序由原因子句的当前文字顺序决定，保持确定性。
 fn lit_redundant(
   lit : Literal,
-  clauses : Array[Clause],
+  clauses : ClauseStore,
   levels : Array[Int32],
   reasons : Array[Int32],
   seen : Array[Bool],
@@ -704,19 +968,25 @@ fn lit_redundant(
       to_clear.truncate(top)
       return false
     }
-    for q in clauses[reason].literals {
+    let base = clauses.offsets[reason]
+    let length = clauses.lengths[reason]
+    let mut k = 0
+    while k < length {
+      let q_code = clauses.literals[base + k]
+      k += 1
       // 原因子句中被传播文字的位置由 watch 顺序决定，按变量跳过而非按下标。
-      if q.variable == p.variable {
+      let q_variable = q_code / 2
+      if q_variable == p.variable {
         continue
       }
-      let v = q.variable - 1
+      let v = q_variable - 1
       if seen[v] || levels[v] == 0 {
         continue
       }
       let q_reason = reasons[v]
       if q_reason >= 0 && (abstract_levels & (1 << (levels[v] & 31))) != 0 {
         seen[v] = true
-        stack.push(q)
+        stack.push(literal_from_code(q_code))
         to_clear.push(v)
       } else {
         let mut j = top
@@ -738,7 +1008,7 @@ fn lit_redundant(
 /// 只读取 levels/reasons/trail 派生的状态，不引入墙钟或随机性。
 fn minimize_learnt(
   learnt : Array[Literal],
-  clauses : Array[Clause],
+  clauses : ClauseStore,
   levels : Array[Int32],
   reasons : Array[Int32],
   seen : Array[Bool],
@@ -788,7 +1058,7 @@ fn minimize_learnt(
 /// 继续删除可删子句直到存活条数不超过上限。单元、二值、原始子句、仍被原因链
 /// 引用的 locked 子句与 `protect` 指定的刚学到的子句始终保留。
 fn[T : WatchStore] reduce_learnts(
-  clauses : Array[Clause],
+  clauses : ClauseStore,
   lbds : Array[Int32],
   watches : T,
   reasons : Array[Int32],
@@ -798,7 +1068,7 @@ fn[T : WatchStore] reduce_learnts(
   limit~ : Int32 = -1,
   between_calls~ : Bool = false,
 ) -> Int32 raise {
-  let old_count = clauses.length()
+  let old_count = clauses.count
   let remap = Array::make(old_count - first_learnt, -1)
   // 跨调用时根层赋值的原因仍指向学习子句，删除前必须保护并重映射。
   for reason in reasons {
@@ -810,13 +1080,12 @@ fn[T : WatchStore] reduce_learnts(
   let candidates : Array[Int32] = []
   let mut live = 0
   for ci in first_learnt..<old_count {
-    let clause = clauses[ci]
-    if !clause.learnt {
+    if !clauses.learnt[ci] {
       continue
     }
     live += 1
     if ci != protect &&
-      clause.literals.length() > 2 &&
+      clauses.lengths[ci] > 2 &&
       remap[ci - first_learnt] == -1 {
       if !between_calls && lbds[ci] > 4 {
         deleted[ci - first_learnt] = true
@@ -842,13 +1111,11 @@ fn[T : WatchStore] reduce_learnts(
   }
   let mut kept = first_learnt
   for ci in first_learnt..<old_count {
-    let clause = clauses[ci]
     if deleted[ci - first_learnt] {
-      proof.delete(clause.literals)
+      proof.delete(clauses.to_literals(ci))
     } else {
       remap[ci - first_learnt] = kept
       if ci != kept {
-        clauses[kept] = clause
         lbds[kept] = lbds[ci]
       }
       kept += 1
@@ -877,10 +1144,9 @@ fn[T : WatchStore] reduce_learnts(
       reasons[i] = remap[reason - first_learnt]
     }
   }
-  clauses.truncate(kept)
+  ignore(clauses.compact(first_learnt, deleted))
   lbds.truncate(kept)
   if kept - first_learnt < remap.length() / 2 {
-    clauses.shrink_to_fit()
     lbds.shrink_to_fit()
   }
   old_count - kept
@@ -899,7 +1165,7 @@ fn[T : WatchStore] reduce_learnts(
 /// `Trace` 不产生行），并同步压缩 `clauses`/`lbds`、重映射 watch 与原因下标。
 /// 返回删除的学习子句条数。
 fn[T : WatchStore] inprocessing_learned(
-  clauses : Array[Clause],
+  clauses : ClauseStore,
   lbds : Array[Int32],
   watches : T,
   assign : Array[Int32],
@@ -909,7 +1175,7 @@ fn[T : WatchStore] inprocessing_learned(
   protect : Int32,
   proof : ProofOutput,
 ) -> Int32 raise {
-  let old_count = clauses.length()
+  let old_count = clauses.count
   if first_learnt >= old_count {
     return 0
   }
@@ -926,8 +1192,7 @@ fn[T : WatchStore] inprocessing_learned(
     if ci == protect {
       continue
     }
-    let clause = clauses[ci]
-    if !clause.learnt {
+    if !clauses.learnt[ci] {
       continue
     }
     let slot = ci - first_learnt
@@ -935,21 +1200,23 @@ fn[T : WatchStore] inprocessing_learned(
     if locked[slot] {
       continue
     }
-    if ip_is_tautology(clause.literals) ||
-      ip_root_satisfied(clause.literals, assign, levels) {
-      proof.delete(clause.literals)
+    let offset = clauses.offsets[ci]
+    let length = clauses.lengths[ci]
+    if ip_is_tautology_codes(clauses.literals, offset, length) ||
+      ip_root_satisfied_codes(clauses.literals, offset, length, assign, levels) {
+      proof.delete(clauses.to_literals(ci))
       deleted[slot] = true
       removed += 1
       continue
     }
-    let deduped = ip_dedup_literals(clause.literals)
+    let deduped = ip_dedup_codes(clauses.literals, offset, length)
     // 去重保留首次出现，因此前两个文字通常不变；只有前两个文字本身重复时
     // deduped[1] 才会变化。那种情况下 watch 的第二个文字会失效，直接跳过，
     // 不重建 watch，避免在任意真值下把 watch 移到可能已为假的文字上。
-    if deduped.length() != clause.literals.length() &&
+    if deduped.length() != length &&
       deduped.length() >= 2 &&
-      lit_code(deduped[1]) == lit_code(clause.literals[1]) {
-      clauses[ci] = { literals: deduped, learnt: clause.learnt, }
+      deduped[1] == clauses.literals[offset + 1] {
+      clauses.set_codes(ci, deduped)
     }
   }
   if removed == 0 {
@@ -964,7 +1231,6 @@ fn[T : WatchStore] inprocessing_learned(
     if !deleted[ci - first_learnt] {
       remap[ci] = kept
       if ci != kept {
-        clauses[kept] = clauses[ci]
         lbds[kept] = lbds[ci]
       }
       kept += 1
@@ -989,7 +1255,7 @@ fn[T : WatchStore] inprocessing_learned(
       }
     }
   }
-  clauses.truncate(kept)
+  ignore(clauses.compact(first_learnt, deleted))
   lbds.truncate(kept)
   old_count - kept
 }
@@ -1001,7 +1267,7 @@ fn[T : WatchStore] inprocessing_learned(
 /// 中仍处于决策层的文字。只遍历根层以上的 trail。
 fn analyze_final(
   falsified : Literal,
-  clauses : Array[Clause],
+  clauses : ClauseStore,
   levels : Array[Int32],
   reasons : Array[Int32],
   trail : Array[Int32],
@@ -1024,10 +1290,14 @@ fn analyze_final(
         // 决策文字。假设阶段产生的决策文字就是假设本身。
         core.push(literal_from_code(code))
       } else {
-        let clause = clauses[reason]
-        for q in clause.literals {
-          if q.variable != v + 1 && levels[q.variable - 1] > 0 {
-            seen[q.variable - 1] = true
+        let base = clauses.offsets[reason]
+        let length = clauses.lengths[reason]
+        let mut k = 0
+        while k < length {
+          let q_variable = clauses.literals[base + k] / 2
+          k += 1
+          if q_variable != v + 1 && levels[q_variable - 1] > 0 {
+            seen[q_variable - 1] = true
           }
         }
       }
@@ -1158,30 +1428,33 @@ fn solve_core(
   qhead.val = trail.length()
 
   let mut clause_index = 0
-  for clause in clauses {
-    if clause.literals.length() == 1 {
-      let lit = clause.literals[0]
-      let value = if lit.negated { 0 } else { 1 }
-      let old = assign[lit.variable - 1]
+  let store = state.clauses
+  while clause_index < store.count {
+    let base = store.offsets[clause_index]
+    let length = store.lengths[clause_index]
+    if length == 1 {
+      let code = store.literals[base]
+      let value = if code % 2 == 1 { 0 } else { 1 }
+      let v = code / 2 - 1
+      let old = assign[v]
       if old != -1 && old != value {
         proof.unsat()
         return (Unsat, stats, [])
       }
       if old == -1 {
-        let v = lit.variable - 1
         assign[v] = value
         levels[v] = 0
         reasons[v] = clause_index
-        trail.push(lit_code(lit))
+        trail.push(code)
       }
     } else {
-      add_watch(watches, negate_lit(clause.literals[0]), clause_index)
-      add_watch(watches, negate_lit(clause.literals[1]), clause_index)
+      watches.push_code(store.literals[base] ^ 1, clause_index)
+      watches.push_code(store.literals[base + 1] ^ 1, clause_index)
     }
     clause_index += 1
   }
   state.search(
-    input,
+    ModelInput::RawClauses(input),
     assumptions,
     budget,
     proof,
@@ -1261,7 +1534,7 @@ fn solve_bounded(
 ///|
 /// 会话之间保留根层传播状态、学习子句、watch 和变量选择状态。
 priv struct SearchState {
-  mut clauses : Array[Clause]
+  clauses : ClauseStore
   mut lbds : Array[Int32]
   mut first_learnt : Int32
   mut original_count : Int32
@@ -1292,7 +1565,7 @@ fn SearchState::new(
   inprocessing~ : Bool = false,
 ) -> SearchState {
   let state : SearchState = {
-    clauses,
+    clauses: ClauseStore::from_clauses(clauses),
     lbds: Array::make(clauses.length(), 0),
     first_learnt: clauses.length(),
     original_count: clauses.length(),
@@ -1325,20 +1598,17 @@ fn SearchState::reserve_originals(self : SearchState, count : Int32) -> Int32 {
   if count == 0 {
     return start
   }
-  let old_len = self.clauses.length()
-  let new_len = old_len + count
-  let clauses : Array[Clause] = Array::make(new_len, {
-    literals: [],
-    learnt: false,
-  })
-  let lbds = Array::make(new_len, 0)
-  for i in 0..<start {
-    clauses[i] = self.clauses[i]
+  let old_len = self.clauses.count
+  self.clauses.insert_gap(start, count)
+  let lbds = Array::make(old_len + count, 0)
+  let mut i = 0
+  while i < start {
     lbds[i] = self.lbds[i]
+    i += 1
   }
-  for i in start..<old_len {
-    clauses[i + count] = self.clauses[i]
+  while i < old_len {
     lbds[i + count] = self.lbds[i]
+    i += 1
   }
   self.watches.for_each(fn(list) {
     for i in 0..<list.length() {
@@ -1352,7 +1622,6 @@ fn SearchState::reserve_originals(self : SearchState, count : Int32) -> Int32 {
       self.reasons[i] += count
     }
   }
-  self.clauses = clauses
   self.lbds = lbds
   self.original_count = start + count
   self.first_learnt = self.original_count
@@ -1455,7 +1724,7 @@ fn SearchState::inprocess(
 ///|
 fn SearchState::search(
   self : SearchState,
-  input : Array[Clause],
+  input : ModelInput,
   assumptions : Array[Literal],
   budget : Int32,
   proof : ProofOutput,
@@ -1529,8 +1798,8 @@ fn SearchState::search(
     if self.inprocessing &&
       decision_level == 0 &&
       stats.conflicts >= next_inprocessing {
-      let protect = if clauses.length() > self.first_learnt {
-        clauses.length() - 1
+      let protect = if clauses.count > self.first_learnt {
+        clauses.count - 1
       } else {
         -1
       }
@@ -1636,8 +1905,8 @@ fn SearchState::search(
           boundaries.pop() |> ignore
         }
         decision_level = backtrack_level
-        let new_index = clauses.length()
-        clauses.push({ literals: learnt, learnt: true, })
+        let new_index = self.clauses.count
+        self.clauses.push_literals(learnt, true)
         self.lbds.push(new_lbd)
         self.live_learnts += 1
         proof.learn(learnt)
@@ -1766,7 +2035,10 @@ fn SearchState::search(
               )
               i += 1
             }
-            validate_model(input, model)
+            match input {
+              RawClauses(raw) => validate_model(raw, model)
+              PackedClauses(store) => validate_model_packed(store, model)
+            }
             for assumption in assumptions {
               let expected = if assumption.negated { 0 } else { 1 }
               if assign[assumption.variable - 1] != expected {

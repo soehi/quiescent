@@ -2,7 +2,7 @@
 /// 增量求解器。跨调用保留根层蕴含、watch 表、学习子句、VSIDS 活动度和相位。
 /// 每轮假设和非根层决策在调用结束时撤销。原公式 UNSAT 后短路到 `reset`。
 pub struct Solver {
-  priv mut clauses : Array[Clause]
+  priv mut clauses : ClauseStore
   priv mut state : SearchState
   priv mut installed : Int32
   priv mut max_var : Int32
@@ -22,7 +22,7 @@ pub struct Solver {
 /// 根层赋值的原因子句会被锁定，存活条数可能短暂超出目标。
 pub fn Solver::new(max_learnts~ : Int32 = 20_000) -> Solver {
   {
-    clauses: [],
+    clauses: ClauseStore::new(),
     state: SearchState::new([], 0),
     installed: 0,
     max_var: 0,
@@ -91,7 +91,7 @@ pub fn Solver::add_clause(self : Solver, clause : Clause) -> Unit raise {
       raise ParseError("变量编号必须为正整数：\{lit.variable}")
     }
   }
-  self.clauses.push({ literals: clause.literals.copy(), learnt: false, })
+  self.clauses.push_literals(clause.literals, false)
 }
 
 ///|
@@ -153,8 +153,10 @@ fn Solver::search_pending(
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   let state = self.state
   let pending : Array[Clause] = []
-  for index in self.installed..<self.clauses.length() {
-    pending.push(self.clauses[index])
+  let mut index = self.installed
+  while index < self.clauses.count {
+    pending.push(self.clauses.to_clause(index))
+    index += 1
   }
   let (normalized, pending_max) = normalize_clauses(pending)
   self.max_var = self.max_var.max(pending_max)
@@ -178,9 +180,9 @@ fn Solver::search_pending(
       return (Unsat, { ..initial_stats, conflicts: 1, }, [])
     }
   }
-  self.installed = self.clauses.length()
+  self.installed = self.clauses.count
   let (result, stats, core) = state.search(
-    self.clauses,
+    ModelInput::PackedClauses(self.clauses),
     assumptions,
     budget,
     proof,
@@ -209,32 +211,37 @@ fn SearchState::attach_original(
   index : Int32,
   clause : Clause,
 ) -> Bool raise {
-  let literals = clause.literals
-  self.clauses[index] = clause
+  self.clauses.set_clause(index, clause)
   self.lbds[index] = 0
+  let literals = self.clauses.literals
+  let offset = self.clauses.offsets[index]
+  let length = self.clauses.lengths[index]
   // 旧根层赋值已离开传播队列。新子句先挑可行 watch，再直接处理单位与矛盾。
   let mut usable = 0
-  for i in 0..<literals.length() {
-    let lit = literals[i]
-    if lit_value(self.assign, lit) != -1 {
-      literals[i] = literals[usable]
-      literals[usable] = lit
+  let mut i = 0
+  while i < length {
+    let code = literals[offset + i]
+    if lit_value_code(self.assign, code) != -1 {
+      let tmp = literals[offset + i]
+      literals[offset + i] = literals[offset + usable]
+      literals[offset + usable] = tmp
       usable += 1
       if usable == 2 {
         break
       }
     }
+    i += 1
   }
   if usable == 0 {
     return false
   }
-  if literals.length() > 1 {
-    add_watch(self.watches, negate_lit(literals[0]), index)
-    add_watch(self.watches, negate_lit(literals[1]), index)
+  if length > 1 {
+    self.watches.push_code(literals[offset] ^ 1, index)
+    self.watches.push_code(literals[offset + 1] ^ 1, index)
   }
-  if usable == 1 && lit_value(self.assign, literals[0]) == 0 {
-    enqueue_learnt(
-      literals,
+  if usable == 1 && lit_value_code(self.assign, literals[offset]) == 0 {
+    enqueue_code(
+      literals[offset],
       self.assign,
       self.levels,
       self.reasons,
@@ -280,7 +287,7 @@ pub fn Solver::solve_with_proof(
 ///|
 /// 已追加的原始子句数量。
 pub fn Solver::clause_count(self : Solver) -> Int32 {
-  self.clauses.length()
+  self.clauses.count
 }
 
 ///|
@@ -323,7 +330,7 @@ pub fn Solver::clear_learnts(self : Solver) -> Unit {
 ///|
 /// 清空公式、学习库、累计统计与已知 UNSAT 标记，恢复为新建状态。
 pub fn Solver::reset(self : Solver) -> Unit {
-  self.clauses = []
+  self.clauses = ClauseStore::new()
   self.clear_learnts()
   self.cumulative = empty_statistics()
   self.known_unsat = false

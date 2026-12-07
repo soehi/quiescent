@@ -894,3 +894,48 @@ python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence
 ```
 
 结论：no-change。二元蕴含学习子句最小化未提高 119 的 solved 数（22），虽无已解退化且 PAR-2 微降 0.38%，仍不满足 solved≥24 的采纳门槛；候选代码与测试已整体回退，未合入 `main`。候选差异与全部日志留在 `_build/graph-evidence/N4/`。
+
+## 20. N5 扁平 Int32 子句存储
+
+日期：2026-12-07。实验分支 `task/N5`（基线 `6463a5e`），候选改 `src/solver.mbt`、`src/incremental.mbt`、`src/inprocessing.mbt`，并按契约对 `src/solver_wbtest.mbt` 做等价语义更新。全部构建、测试、A/B 与 119 日志见 `_build/graph-evidence/N5/`。
+
+实验内容：求解器内部用打包存储 `ClauseStore` 替换 `Array[Clause]`：全部文字以 `lit_code` 连续存放在 `literals: Array[Int32]`，用 `offsets`/`lengths` 定位子句切片，`learnt` 与 `lbds` 平行。原句区/学习区边界仍由 `first_learnt` 维护，watch 表与原因链仍只存子句下标；`propagate` 通过 offsets/lengths 直接读文字，不再经过 `Clause` 与 `Literal` 对象层。`reduce_learnts`/`inprocessing_learned` 删除时同步压缩打包存储并重映射 watch/reason；增量 `reserve_originals` 用空槽插入原句区，`add_clause`、`clear_learnts`、`reset` 均已改为打包存储路径；有界预处理仍在 `Array[Clause]` 上运行，结果再导入打包存储，语义不变。未新增公开 API/CLI，`Statistics` 字段不变。
+
+白盒测试等价更新（契约允许）：`src/solver_wbtest.mbt` 直接构造/断言旧 `Array[Clause]` 内部表示，现改为用 `ClauseStore::from_clauses` 构建同一输入，并把 `lit_value` 断言改为等价的 `lit_value_code(assign, lit_code(...))`；断言的文字顺序、watch 列表、reduce 后子句内容与原因/watch 下标均保持原值。
+
+语义回归（候选工作树实测）：
+
+| 检查 | 结果 |
+| --- | --- |
+| `moon build --target native --release` | rc=0 |
+| `moon test --target native` | 160 tests, 160 passed（rc=0） |
+| `moon test --target wasm-gc --release` | 158 tests, 158 passed（rc=0） |
+| `moon test --target js` | 158 tests, 158 passed（rc=0） |
+| 默认 A/B 6 文件（`PERF-05/ab/compare_default.py`） | result+stats 全部一致；忽略 `peak_rss_kb` 后完整 JSON（含 SAT model）逐字段一致 |
+| php_8_7 默认 `--drup` + `check_drup.py` | exit 20；SHA-256 `1ab22e43…` 与基线一致；`VERIFIED: 8497 additions, 7700 deletions` |
+| php_8_7 `--drup --inprocessing` + `check_drup.py` | exit 20；SHA-256 `6b48bbb0…` 与基线一致；`VERIFIED: 8497 additions, 7717 deletions` |
+| `check_determinism.py --runs 3`（php_7_6、php_8_7、formula_sat） | `RESULT: deterministic`（每例 3/3 一致） |
+| `bench_incremental.exe` | rc=0；增量/全新路径各轮 decisions/propagations/conflicts 与基线日志一致，SAT model valid，UNSAT core=[1] |
+
+固定预算 7 例 A/B（`budget=100000`，timeout 设为 600s 使每例都达到同一冲突预算或同一结论，因此冲突数可逐值比较；control 为基线 HEAD release 二进制，candidate 为候选 release 二进制，交替 2 次）：
+
+| 实例 | 冲突数（control = candidate） | control 墙钟中位数/ms | candidate 墙钟中位数/ms | 改善 |
+| --- | ---: | ---: | ---: | ---: |
+| `AProVE09-05.cnf` | 18,879 | 13,482.2 | 2,140.2 | 84.13% |
+| `AProVE09-07.cnf` | 17,447 | 13,312.7 | 2,702.1 | 79.70% |
+| `countbitssrl016.cnf` | 100,001 | 40,557.8 | 14,113.0 | 65.20% |
+| `mdp-28-14-sat.cnf` | 100,001 | 13,798.0 | 4,351.1 | 68.47% |
+| `queen8-8-9.cnf` | 100,001 | 2,731.1 | 971.6 | 64.42% |
+| `php_8_7.cnf` | 8,497 | 197.6 | 81.9 | 58.55% |
+| `9dlx_vliw_at_b_iq1.used-as.sat04-717.cnf` | 100,001 | 58,566.5 | 10,624.6 | 81.86% |
+
+7 例全部冲突数一致，`Statistics`、UNKNOWN reason 与 SAT model 逐字段一致；墙钟改善中位数 **68.47%**，高于 10% 门槛。
+
+119 全量（`budget=100000`、`timeout=5s`、`repetitions=1`、`--skip-minisat`；基线 `PERF-08/run/raw-results.json`，对比工具 `PERF-09/compare_full.py`）：
+
+| 变体 | solved | PAR-2 | gained | lost | status changes |
+| --- | ---: | ---: | --- | --- | ---: |
+| 基线 PERF-08 | 22 | 980.13s | — | — | — |
+| N5 候选 | 24 | 958.44s | `AProVE09-05.cnf`、`AProVE09-07.cnf` | `[]` | 3 |
+
+结论：采纳。打包存储不改变任何默认搜索路径的判定：6 文件 A/B 与两份 php_8_7 证书均与基线逐字节一致；在 5 s 墙钟限制下，BCP 单位成本下降使 `AProVE09-05.cnf`、`AProVE09-07.cnf` 两例在预算内解出，119 solved 由 22 提升到 24，无已解退化，PAR-2 由 980.13 s 降至 958.44 s。候选代码与本节记录提交到 `task/N5`；全部日志与候选差异留在 `_build/graph-evidence/N5/`。
