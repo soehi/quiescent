@@ -1056,7 +1056,7 @@
       "id": "OPS-08",
       "title": "POSIX 进程硬限制 CI 实测",
       "type": "task",
-      "status": "todo",
+      "status": "done",
       "goal": "在 Linux/macOS CI 实测 run_with_limits.py 的墙钟、内存与整树中断语义，关闭 POSIX 仅代码审查的验证缺口",
       "contract": "1. 在 .github/workflows/ci.yml 增加 ubuntu-24.04 与 macos-latest 作业步骤，运行 python -I -B scripts/run_with_limits.py --self-test；失败即让作业失败。\n2. 增加至少一个真实 CLI 中断用例：短 --timeout-ms 包装长求解返回 124，--max-rss-kb 包装超限分配返回 137 或明确 memory；断言退出码与 --json status，不得把限制误报成求解结论。\n3. 断言 POSIX 实现使用 setsid + RLIMIT_AS + killpg 的整树清理路径被实际执行；记录真实 CI run ID 与日志。\n4. 同步 docs/INTEGRATION.md 与 docs/ERRORS.md：把 POSIX 从“仅源码审查”改为已验证平台与命令；Windows 现有实测记录保留。\n5. 不改 scripts/run_with_limits.py 的退出码契约，不改求解器、CLI 与既有 CI 语义。",
       "files": [
@@ -1074,8 +1074,8 @@
         "OPS-07"
       ],
       "accept": "python -I -B scripts/run_with_limits.py --self-test && git diff --exit-code -- scripts/run_with_limits.py && rg -n \"ubuntu|macos\" .github/workflows/ci.yml",
-      "commit": "",
-      "note": "对应 RELEASE-1.0-AUDIT 阻塞项 6；本地 Windows 已实测 5/5，POSIX 需真实 CI 证据。"
+      "commit": "907c1ce",
+      "note": "复核·OPS-08（opus）通过：提交 02c90b7/64b4f50/907c1ce，真实 CI run 47665285376 三平台 success；Linux 墙钟/内存/整树三原语闭环，macOS 仅墙钟+整树（RLIMIT_AS 不可用）；Windows 零新增行为；scripts/run_with_limits.py 未改。登记例外：self-test 仅硬门控 timeout/passthrough/tree-kill，memory 由独立确定性 smoke 硬门控；macOS 仅在精确 Darwin+preexec+memory 签名下放行。遗留：self-test memory 用例的 VmPeak 竞态需单列节点根治；smoke 包装合成子进程而非求解器长任务。"
     },
     {
       "id": "ADOPT-05",
@@ -1107,7 +1107,7 @@
       "id": "PERF-11",
       "title": "5 个差距实例剖面与瓶颈定位",
       "type": "task",
-      "status": "todo",
+      "status": "done",
       "goal": "对 5 个 MiniSat22 能解而 quiescent 未解的实例做可复现剖面，定位单位冲突成本与搜索效率差距，产出按 ROI 排序的优化清单",
       "contract": "1. 固定差距集合：AProVE09-05、AProVE09-07、countbitssrl016、queen8-8-9、mdp-28-14-sat；从 scripts/sat_competition_manifest.json 取 SHA-256，校验本地缓存，不得替换实例。\n2. 用 v0.9.1 release CLI 在同机按 budget=100000、timeout=5s、repetitions≥3 复跑 5 例，记录 status、conflicts、propagations、decisions、墙钟、RSS，并与 docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md 的既有数字对照；差异必须解释。\n3. 对每例采集可用剖面：优先 perf/callgrind（WSL 或 Linux）；不可用时加临时计数器统计 watch 扫描、传播、子句访问、分配与冲突分析耗时，取证后回退。不得把临时插桩留在默认构建。\n4. 计算 conflicts/s 与 propagations/s，和 MiniSat22 同例数字对照；给出前 3 个热点及各自耗时占比、可优化空间和对 solved≥27 的预期贡献。\n5. 产出 docs/PERF-11-PROFILE.md：机器/工具链/命令/实例 SHA、逐例原始统计、热点表、候选优化按 ROI 排序（核心传播/内存/启发式分开），并明确哪些候选不值得做。\n6. 不改 src/cmd 默认行为，不新增公开 API；临时插桩与 profiling 原始日志放 _build/graph-evidence/PERF-11/。",
       "files": [
@@ -1121,14 +1121,64 @@
         "docs/BENCHMARKS.md",
         "docs/bench-baseline.json"
       ],
-      "parent": "PERF-09",
+      "parent": "PERF-10",
       "deps": [
         "PERF-08",
         "PERF-10"
       ],
       "accept": "test -s docs/PERF-11-PROFILE.md && rg -n \"AProVE09-05|AProVE09-07|countbitssrl016|queen8-8-9|mdp-28-14-sat|热点|ROI\" docs/PERF-11-PROFILE.md && git diff --exit-code -- src cmd",
+      "commit": "6206452",
+      "note": "复核·PERF-11（opus）通过：5 例剖面与 ROI 证据成立；提交 6206452 仅文档，src/cmd 零改动。核心结论：propagate 73%–93%、watch 访问 83–146ns、真实蕴含吞吐约 MiniSat 1/5–1/11；最高 ROI 为 blocker 短路+内联与子句/watch 扁平 Int32；reduce/cancel/解析/并行低 ROI；queen 为搜索/预算受限。遗留记录：提交谱系 6206452 父为 907c1ce，392671a 内容已并入但不在 main 祖先链；原始 profiles 在 _build/graph-evidence/PERF-11/。"
+    },
+    {
+      "id": "N1",
+      "title": "修复 self-test 内存用例竞态",
+      "type": "task",
+      "status": "done",
+      "goal": "让 run_with_limits.py --self-test 的 memory 用例在 Linux 上确定性通过，不再依赖 CI 白名单放行",
+      "contract": "1. 修复 _self_test 的 memory 子进程：捕获 MemoryError 后先存活至少 5 秒再退出，或让包装器在进程退出前补采 VmPeak/VmHWM，保证 137/memory 判定稳定；不得改变真实用户场景的退出码语义。2. 回归：Linux CI 上 --self-test 全量用例硬门控（timeout/memory/passthrough/tree-kill 缺一即失败），macOS 仍仅在精确 Darwin+preexec+RLIMIT_AS 签名下放行。3. 保留 Windows 5/5 与既有 124/137/2 契约；不改 CLI、求解器或 API。4. 连续至少 3 次真实 CI run 通过，记录 run ID；更新 docs/INTEGRATION.md 与 docs/ERRORS.md，说明竞态已根治、白名单已移除。",
+      "files": [
+        "scripts/run_with_limits.py",
+        ".github/workflows/ci.yml",
+        "docs/INTEGRATION.md",
+        "docs/ERRORS.md"
+      ],
+      "readonly": [],
+      "deps": [
+        "OPS-08"
+      ],
+      "accept": "python -I -B scripts/run_with_limits.py --self-test && git diff --exit-code -- src cmd",
+      "commit": "44f6432",
+      "note": "复核·N1（opus）通过：memory 自检子进程 MemoryError 后存活约 5s，POSIX 先采 VmPeak 再 wait4；Linux CI 四用例全量硬门控、无白名单/NOTE，macOS 精确签名放行；连续 3 次 CI run 47734589006/47735342954/47735737543 三平台全 success，本地 3 次 5/5；src/cmd 未改。账面更正：有效基准为 6206452（907c1ce 已过期，区间夹带 PERF-11 的 6206452）；docs/ERRORS.md:111 的 ≈56404 对实际 56248 有 156 KiB 近似偏差，登记但不阻断。",
+      "parent": "OPS-08"
+    },
+    {
+      "id": "N2",
+      "title": "传播内层 blocker 短路与内联",
+      "type": "task",
+      "status": "doing",
+      "goal": "按 PERF-11 剖面降低单次冲突传播成本，并在 119 固定集上验证是否转化为多解",
+      "contract": "1. 在 propagate 的 watch 条目中保存 blocker 文字（另一被监视文字或等价缓存），被监视文字为假时先检查 blocker；blocker 为真则跳过该子句，不再扫描子句体。保持 watch 列表顺序、子句顺序、trail 顺序与传播结果不变。2. 消除热路径上可避免的间接调用/重复取值（lit_value/negate_lit/边界检查），但不改变任何判定与统计语义；不新增 API/CLI 参数。3. 硬性不变量：默认路径的 result、model、全部 stats、UNKNOWN reason 与 DRUP 输出与优化前逐字节一致；SAT 模型 satisfies；增量与假设路径不受影响。4. 测试：现有 160/158/158 测试全过；新增 watch/blocker 回归；php_8_7 默认与 --inprocessing 证书 SHA 不变；确定性回归通过。5. 吞吐门槛：在 PERF-11 的 5 个差距实例加 php_8_7/9dlx 上，固定冲突预算墙钟中位数至少改善 10%，冲突数逐字节一致；达不到则回退并记录 no-change。6. 若吞吐达标，再跑 119 全量（100k/5s/1 次，skip-minisat）：solved ≥24 且无已解退化、PAR-2 不超过基线 +2% 才采纳；否则回退并记录。采纳时更新 docs/BENCHMARKS.md。",
+      "files": [
+        "src/solver.mbt",
+        "src/inprocessing.mbt",
+        "src/types.mbt",
+        "src/watch_test.mbt",
+        "docs/BENCHMARKS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_public.py",
+        "scripts/bench_gate.py",
+        "docs/bench-baseline.json"
+      ],
+      "deps": [
+        "PERF-11"
+      ],
+      "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-12/full-final.json --markdown _build/graph-evidence/PERF-12/full-final.md && python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/PERF-12/full-final.json",
       "commit": "",
-      "note": "待执行。任务图只记录方案，不派发执行；差距事实：quiescent 5s 内仅 7.9k–38k 冲突，MiniSat 0.13–4.3s 完成，先剖面核心传播成本。"
+      "note": "2026-12-07 规划代理任命 执行·N2（sonnet）在隔离 worktree 分支 task/N2 实施 blocker 短路与内联；先固定预算吞吐≥10%，再 119 判定 solved≥24。",
+      "parent": "PERF-11"
     }
   ]
 }
