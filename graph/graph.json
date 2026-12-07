@@ -1325,9 +1325,9 @@
       "id": "N8",
       "title": "关闭 mdp-28-14-sat（27/119 差额 1）",
       "type": "task",
-      "status": "align",
+      "status": "doing",
       "goal": "在 100k 冲突预算内关闭 mdp-28-14-sat，使 119 solved≥27。当前内核实测 >1,187,073 冲突/150s 仍未解；MiniSat22 历史 260,640 冲突/4.34s。",
-      "contract": "",
+      "contract": "1. 基线 main 7512eae：119 solved=26（22 SAT/4 UNSAT）、lost=0、timeout=0；mdp-28-14-sat 在 budget=100000 内预算耗尽，150s 实测仍需 >1,187,073 冲突仍未解。\\n2. 只做确定性搜索策略候选：重启策略（Luby 单位/LBD 触发条件）、相位策略（初始相位/重相位）、决策启发（VSIDS/EMA 及其组合）；不得引入随机性；不得放宽 budget 或 timeout。\\n3. 每个候选先在 mdp-28-14-sat 上以 budget=100000、timeout=60s 记录冲突数与结果，再跑 5 例差距集与 119 全量；出现任何已解退化立即回退。\\n4. 采纳门槛：119 solved>=27、lost=0、timeout=0；native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过。PAR-2 作为报告值不设门槛。\\n5. 未达门槛的候选整体回退并写 no-change（与 N7 同口径）；达成则更新 docs/BENCHMARKS.md 新增一节并记录证据。",
       "files": [
         "src/preprocess.mbt",
         "src/solver.mbt"
@@ -1339,9 +1339,33 @@
       "deps": [
         "N7"
       ],
-      "accept": "",
+      "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N8/full.json && python -I -B -c \"import json; d=json.load(open('_build/graph-evidence/N8/full.json')); s=d['summary']['by_timeout'][-1] if 'by_timeout' in d['summary'] else d['summary']; assert s.get('solved', s.get('SAT',0)+s.get('UNSAT',0)) >= 27\"",
       "commit": "",
-      "note": "预研：放宽 bounded VE 常量（occurrences 128、pairs 4096、resolvent 48、budget 2M）后 mdp 仍只消除 5 个变量，预算 100k 耗尽；消解子句宽度是瓶颈，VE 不可行。证据 _build/graph-evidence/N8/ve-attempt.md。待对齐方向：计划类实例的相位/重启/决策策略或结构化编码。；失效：上游 [N7] 契约变更（节点更新（title、goal、contract、accept、note））；路径 N7→N8；待对齐后再排。",
+      "note": "派发执行·N8（sonnet），分支 task/N8；与 N9 文件不重叠，人工确认无共享符号。",
+      "parent": "PERF-09"
+    },
+    {
+      "id": "N9",
+      "title": "刷新 1.0 审计与路线图至 26/119",
+      "type": "task",
+      "status": "doing",
+      "goal": "把 docs/RELEASE-1.0-AUDIT.md 与 docs/ROADMAP.md 的 119 能力数字从 22/119 更新为已采纳的 26/119（PAR-2 948.46s），把差距实例收敛为 mdp-28-14-sat，并记录 PAR-2 门槛在固定 2×timeout 计分下的不可达性与 operator 对 N7 的门槛校准；不改代码。",
+      "contract": "1. 事实基线：main 7512eae，119 solved=26（22 SAT/4 UNSAT）、PAR-2 948.46s（复核复跑 943.74s）、lost=0、timeout=0；差距实例仅剩 mdp-28-14-sat。\\n2. 只改 docs/RELEASE-1.0-AUDIT.md 与 docs/ROADMAP.md；不改代码、不改 docs/BENCHMARKS.md §22、不得改写基线或降低 1.0 门槛文字。\\n3. 审计文档 C15、结论、阻塞项与路线图 1.0 门槛段同步为 26/119；MiniSat22 的 27/119 与 PAR-2 928.98s 保留为历史参照并注明其机器状态依赖（本机当前 5s 下 MiniSat 亦解不出 mdp 与 countbitssrl016）；差距列表改为 mdp-28-14-sat；记录 operator 2026-12-07 对 N7 的校准及 PAR-2 的 2×timeout 下界分析。\\n4. 验收：两个文档均出现 26/119、948.46 与 mdp-28-14-sat，且 RELEASE-1.0-AUDIT 的 1.0 门槛段仍写明 solved>=27 与 PAR-2<=928.98s 未被降低。",
+      "files": [
+        "docs/RELEASE-1.0-AUDIT.md",
+        "docs/ROADMAP.md"
+      ],
+      "readonly": [
+        "docs/BENCHMARKS.md",
+        "_build/graph-evidence/N7/full-adaptive.json",
+        "_build/graph-evidence/N7/README.md"
+      ],
+      "deps": [
+        "N7"
+      ],
+      "accept": "python -I -B -c \"import pathlib; a=pathlib.Path('docs/RELEASE-1.0-AUDIT.md').read_text(encoding='utf-8'); r=pathlib.Path('docs/ROADMAP.md').read_text(encoding='utf-8'); assert '26/119' in a and '948.46' in a and 'mdp-28-14-sat' in a; assert '26/119' in r and 'mdp-28-14-sat' in r; assert '928.98' in a and '928.98' in r; print('docs updated')\"",
+      "commit": "",
+      "note": "派发执行·N9（sonnet），分支 task/N9；与 N8 文件不重叠，人工确认无共享符号。",
       "parent": "PERF-09"
     }
   ]
