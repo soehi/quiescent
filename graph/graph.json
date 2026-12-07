@@ -1348,7 +1348,7 @@
       "id": "N9",
       "title": "刷新 1.0 审计与路线图至 26/119",
       "type": "task",
-      "status": "review",
+      "status": "done",
       "goal": "把 docs/RELEASE-1.0-AUDIT.md 与 docs/ROADMAP.md 的 119 能力数字从 22/119 更新为已采纳的 26/119（PAR-2 948.46s），把差距实例收敛为 mdp-28-14-sat，并记录 PAR-2 门槛在固定 2×timeout 计分下的不可达性与 operator 对 N7 的门槛校准；不改代码。",
       "contract": "1. 事实基线：main 7512eae，119 solved=26（22 SAT/4 UNSAT）、PAR-2 948.46s（复核复跑 943.74s）、lost=0、timeout=0；差距实例仅剩 mdp-28-14-sat。\\n2. 只改 docs/RELEASE-1.0-AUDIT.md 与 docs/ROADMAP.md；不改代码、不改 docs/BENCHMARKS.md §22、不得改写基线或降低 1.0 门槛文字。\\n3. 审计文档 C15、结论、阻塞项与路线图 1.0 门槛段同步为 26/119；MiniSat22 的 27/119 与 PAR-2 928.98s 保留为历史参照并注明其机器状态依赖（本机当前 5s 下 MiniSat 亦解不出 mdp 与 countbitssrl016）；差距列表改为 mdp-28-14-sat；记录 operator 2026-12-07 对 N7 的校准及 PAR-2 的 2×timeout 下界分析。\\n4. 验收：两个文档均出现 26/119、948.46 与 mdp-28-14-sat，且 RELEASE-1.0-AUDIT 的 1.0 门槛段仍写明 solved>=27 与 PAR-2<=928.98s 未被降低。",
       "files": [
@@ -1364,8 +1364,8 @@
         "N7"
       ],
       "accept": "python -I -B -c \"import pathlib; a=pathlib.Path('docs/RELEASE-1.0-AUDIT.md').read_text(encoding='utf-8'); r=pathlib.Path('docs/ROADMAP.md').read_text(encoding='utf-8'); assert '26/119' in a and '948.46' in a and 'mdp-28-14-sat' in a; assert '26/119' in r and 'mdp-28-14-sat' in r; assert '928.98' in a and '928.98' in r; print('docs updated')\"",
-      "commit": "",
-      "note": "复核·N9（opus）审核中；执行·N9（sonnet）分支 task/N9，提交 75d7726。",
+      "commit": "75d7726",
+      "note": "复核·N9（opus）结论：过。内容与范围正确，验收独立复现；2 项非阻塞记录（证据包补全、943.74s 与 timeout=0 并置的精度措辞），已记入 note。",
       "parent": "PERF-09"
     }
   ]
