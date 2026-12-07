@@ -1206,6 +1206,38 @@
       "commit": "d7c8de5",
       "note": "复核·N3（opus）通过：候选相位逻辑只改 saved 初值、确定性、无 API；9 个失败均为固定搜索路径/模型/学习子句断言（minimize_test:47、industrial_test:11/34、hard_limit_test:311、drup_test:25/37、api_coverage_test:70/94、solver_wbtest:138），非求解错误；候选 119 22/979.93、最终 22/979.56，无 gained/lost；回退树 160/158/158、DRUP/确定性/增量全过。已回退，仅文档 no-change（d7c8de5）。遗留：.graph 的 accept.log 119 标注错（真实在 full-final-reverted.*）；文档复现未显式引用 reverted 文件；候选一次性路径基于预处理后子句，措辞“输入原句”不精确。",
       "parent": "N2"
+    },
+    {
+      "id": "N4",
+      "title": "二元蕴含学习子句最小化",
+      "type": "task",
+      "status": "done",
+      "goal": "用二元子句约简学习子句，降低预算受限实例的冲突数，验证能否把 119 solved 提到 24",
+      "contract": "1. 在冲突分析得到学习子句后，用二元子句做自蕴含约简：若存在二元子句 (¬l ∨ x) 且 x 属于 C\\{l}，则 l 可从 C 删除；迭代至不动点，断言文字（index 0）不得被删。缩短后的子句按 RUP 作为新学习子句输出，DRUP 证书必须合法。2. 允许搜索路径与冲突数变化；硬性不变量：result 结论一致、SAT 模型 satisfies、DRUP 通过 check_drup、增量与假设路径正确、确定性通过。3. 现有测试中固定搜索路径/模型/学习子句的断言会因搜索变化失效：允许更新 src/minimize_test.mbt、industrial_test.mbt、hard_limit_test.mbt、drup_test.mbt、api_coverage_test.mbt、solver_wbtest.mbt，但必须改成等价语义断言（模型 satisfies、证书合法、结论/统计不变量），不得删除测试或放宽到无断言；每个改动需在文档说明。4. 跑 119（100k/5s/1 次，skip-minisat）：solved ≥24、已解不退化、PAR-2 ≤ +2% 才采纳；否则回退并记录 no-change。5. 采纳时更新 docs/BENCHMARKS.md；候选日志留存。",
+      "files": [
+        "src/solver.mbt",
+        "src/minimize_test.mbt",
+        "src/industrial_test.mbt",
+        "src/hard_limit_test.mbt",
+        "src/drup_test.mbt",
+        "src/api_coverage_test.mbt",
+        "src/solver_wbtest.mbt",
+        "docs/BENCHMARKS.md"
+      ],
+      "readonly": [
+        "docs/arch.md",
+        "scripts/bench_public.py",
+        "scripts/bench_gate.py",
+        "docs/bench-baseline.json",
+        "docs/api-baseline.txt"
+      ],
+      "deps": [
+        "N3"
+      ],
+      "accept": "moon build --target native --release && moon test --target native && python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N4/full-final.json --markdown _build/graph-evidence/N4/full-final.md; rc=$?; test $rc -le 1",
+      "commit": "4efa079",
+      "note": "复核·N4（opus）通过：binRes 只删下标≥1文字、断言保留、二元见证与不动点正确、RUP 输出合法；三目标测试与 php_8_7/Steiner/Break DRUP 通过；候选 119 22/976.44、最终 22/978.20，无 gained/lost，未达 ≥24，按契约回退，仅文档 4efa079。风险：.graph accept.log 的 final 119 标签错（真实在 full-final-reverted.*）；solve_with_proof 增量轨迹非 DRUP，未来扩展需重评。",
+      "parent": "N3"
     }
   ]
 }
