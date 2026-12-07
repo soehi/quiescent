@@ -830,3 +830,67 @@ python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence
 ```
 
 结论：no-change。频次相位初始化未提高 119 的 solved 数，且改变小实例搜索路径导致 9 个现有精确期望测试失败；候选代码已整体回退，未合入 `main`。候选差异与全部日志留在 `_build/graph-evidence/N3/`。
+
+## 19. N4 二元蕴含学习子句最小化（no-change）
+
+日期：2026-12-07。实验分支 `task/N4`（基线 `0d9bf93`），候选只改 `src/solver.mbt`，并按契约语义化更新 `src/minimize_test.mbt`、`src/hard_limit_test.mbt`。119 全量 solved 仍为 22，未达契约要求的 solved≥24；按契约回退源码与测试，本仓库只提交本节 no-change 记录。候选差异见 `_build/graph-evidence/N4/candidate.patch` 与 `minimize_test.mbt.candidate`、`hard_limit_test.mbt.candidate` 快照，全部日志见 `_build/graph-evidence/N4/`。
+
+实验内容：冲突分析（`analyze`）在 ccmin 递归最小化之后，对学习子句的非断言文字（下标 0 除外）做 binRes。新增私有 `BinTable`，按文字 code 索引，槽位 `code(l)` 保存所有二元子句 `(¬l ∨ x)` 的 `x`；每轮用独立 stamp 数组按当前子句成员标记，逐个删除存在二元见证的文字，删除后立即清除该文字的标记，保证后续文字不能把已删文字当作见证；反复扫描到不动点。每一步等价于用 `(¬l ∨ x)` 对当前子句做一次归结，缩短后的子句沿用原 RUP 学习输出路径。二元表在每次 `search` 开始时由当前子句库重建（一次性与增量共用，覆盖已安装原句与跨调用学习子句），搜索期新增二值学习子句时同步登记；`reduce_learnts` 不删除二值子句，inprocessing 只删除根层满足/重言的学习子句，这两类都不会同时提供冲突层上的 `l` 与 `x`，因此见证始终有效。未新增公开 API/CLI，`Statistics` 字段不变。
+
+测试断言更新（候选工作树；契约允许的等价语义化，不删除测试、不放宽到无断言）：
+
+| 位置 | 原断言 | 候选断言与理由 |
+| --- | --- | --- |
+| `src/minimize_test.mbt:47` | 固定第 7 条学习子句字符串 `"19 10 22 16 17 11 12 6 7 21 0\n"` | binRes 改变搜索路径后该具体子句失效。改为重放整条 DRUP 轨迹：每条新增子句在当时的公式上通过测试内极简 RUP 检查器，且每个非断言文字都不再存在输入二元子句或先前二值学习子句构成的二元见证（binRes 不动点）。仍保留 UNSAT、`learnt_clauses == conflicts-1`、`deleted_clauses == 0`、轨迹非空断言。 |
+| `src/hard_limit_test.mbt:311` | `learnt_clause_count() <= 1` | 学习库精简契约始终保留二值学习子句，收紧 cap 后存活数可以高于 cap。改为断言：结果仍是 Unknown、存活数不超过收紧前、本次精简删除数 >0、存活数等于 `before - deleted_clauses`（无增长且计数自洽）。 |
+
+其余测试无需改动。该候选只触发上述 2 个固定路径断言，`industrial_test.mbt`、`drup_test.mbt`、`api_coverage_test.mbt`、`solver_wbtest.mbt` 在本候选下通过，未改动。
+
+语义回归（候选工作树实测）：
+
+| 检查 | 结果 |
+| --- | --- |
+| `moon build --target native --release` | rc=0 |
+| `moon test --target native` | 160 tests, 160 passed（rc=0） |
+| `moon test --target wasm-gc --release` | 158 tests, 158 passed（rc=0） |
+| `moon test --target js --release` | 158 tests, 158 passed（rc=0） |
+| php_8_7 默认 `--drup` + `check_drup.py` | exit 20；`VERIFIED: 10729 additions, 10250 deletions` |
+| php_8_7 `--drup --inprocessing` + `check_drup.py` | exit 20；`VERIFIED: 10729 additions, 10267 deletions` |
+| `check_determinism.py --runs 3`（php_7_6、php_8_7、formula_sat） | `RESULT: deterministic`（每例 3/3 一致） |
+| `bench_incremental.exe` | rc=0；增量/全新路径各轮结论一致，SAT model valid，UNSAT core=[1] |
+
+119 全量（`budget=100000`、`timeout=5s`、`repetitions=1`、`--skip-minisat`；基线 `PERF-08/run/raw-results.json`，对比工具 `PERF-09/compare_full.py`）：
+
+| 变体 | solved | PAR-2 | gained | lost | status changes |
+| --- | ---: | ---: | --- | --- | ---: |
+| 基线 PERF-08 | 22 | 980.13s | — | — | — |
+| N4 候选（最终重编译） | 22 | 976.44s | `[]` | `[]` | 0 |
+
+候选无已解退化、PAR-2 改善 0.38%，但 solved 仍为 22，未达契约要求的 solved≥24。php_8_7 单例冲突数由 8497 升到 10729（仍解出），说明该约简在此实例上改变搜索路径但未带来 solved 收益。按契约回退源码与测试，仅保留本节记录。回退后最终树实测：
+
+| 检查 | 结果 |
+| --- | --- |
+| `moon build --target native --release` | rc=0 |
+| `moon test --target native` | 160 tests, 160 passed（rc=0） |
+| `moon test --target wasm-gc --release` | 158 tests, 158 passed（rc=0） |
+| `moon test --target js --release` | 158 tests, 158 passed（rc=0） |
+| php_8_7 默认 `--drup` + `check_drup.py` | exit 20；`VERIFIED: 8497 additions, 7700 deletions` |
+| php_8_7 `--drup --inprocessing` + `check_drup.py` | exit 20；`VERIFIED: 8497 additions, 7717 deletions` |
+| `check_determinism.py --runs 3` | `RESULT: deterministic` |
+| `bench_incremental.exe` | rc=0 |
+| 119 全量 | solved 22、PAR-2 978.20s；gained `[]`、lost `[]`、status changes 0 |
+
+复现命令（候选阶段）：
+
+```text
+moon build --target native --release
+moon test --target native
+moon test --target wasm-gc --release
+moon test --target js --release
+python -I -B scripts/check_drup.py examples/bench/industrial/php/php_8_7.cnf <proof>
+python -I -B scripts/check_determinism.py --runs 3 --budget 100000 --cli <cli> --instance <cnf>
+python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N4/full-final.json
+python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence/PERF-08/run/raw-results.json _build/graph-evidence/N4/full-final.json
+```
+
+结论：no-change。二元蕴含学习子句最小化未提高 119 的 solved 数（22），虽无已解退化且 PAR-2 微降 0.38%，仍不满足 solved≥24 的采纳门槛；候选代码与测试已整体回退，未合入 `main`。候选差异与全部日志留在 `_build/graph-evidence/N4/`。
