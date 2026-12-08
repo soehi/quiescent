@@ -1122,3 +1122,53 @@ DRUP 阻塞（决定性）：候选在 `Steiner-9-5-bce.cnf` 上导出 2 个单�
 `db22971` 只含 `graph/graph.json`、`graph/graph.prg` 的调度改动，不属 N10 执行；
 N10 提交只改 `docs/BENCHMARKS.md`。后续若重启该方向，需先扩大写入范围以打通证明
 通道。
+
+## 25. N11 递归子句最小化与学习子句 LBD 维护（no-change）
+
+日期：2026-12-08。实验分支 `task/N11`（基线 `2fb1096`），候选代码只改
+`src/solver.mbt`；按契约第 5 条补记本节。目标实例 `mdp-28-14-sat`，预算 100k。
+
+**基线现状（先行核查）**：main 已含 MiniSat `ccmin_mode=2` 递归子句最小化
+（`lit_redundant`/`minimize_learnt`）、学习时 LBD 计算、Glucose 式 LBD 重启窗口
+（最近 50 条、阈值 0.7）与按 LBD 的学习库精简。因此 N11 的增量空间只剩
+`analyze` 内对已存学习子句做动态 LBD 重算，以及非原因链的二元自消解。
+
+**候选 1：Glucose 动态 LBD（全部冲突/原因子句）**。在 `analyze` 每次用当前决策层
+重算参与分析的冲突子句与原因子句的 LBD，只允许下调，戳记由调用方跨冲突单调递增。
+`mdp-28-14-sat` 在 budget=100000、timeout=60s 下两次均为 unknown、100,001 冲突、
+106,159 决策（基线 106,326）。5 例差距集（budget=100000、timeout=5s）solved 4→3：
+AProVE09-07 由 sat（17,447 冲突）退化为 unknown（24,113 冲突即触 5s），
+PAR2 17.88s→28.47s。按契约“出现已解退化立即回退”，未补跑 119 全量，候选整体回退。
+补丁：`_build/graph-evidence/N11/candidate/A-dynamic-lbd-all.patch`。
+
+**候选 2：动态 LBD 仅冲突子句**。只重算冲突子句自身 LBD，减少保留集合扰动。
+`mdp` 在 100k/60s 下 unknown、100,001 冲突、106,253 决策。差距集 solved 4→3：
+queen8-8-9 由 sat（59,701 冲突）退化到 100,001 冲突预算耗尽；AProVE09-07 升至
+39,356 冲突（仍解出），PAR2 28.44s。同样即时回退。补丁：
+`_build/graph-evidence/N11/candidate/A2-dynamic-lbd-conflict.patch`。
+
+**候选 3：二元自消解（N4 语义）**。对学习子句 C 中文字 l，若存在二元子句
+`(¬l ∨ x)` 且 `x ∈ C\{l}`，则删除 l。该步语义上保持蕴含，但作为 RUP 见证有
+额外条件：见证文字 x 必须仍在最终子句中。DRUP 检查从 ¬(最终子句) 出发做单位
+传播，只有 x 仍为假时 `(¬l ∨ x)` 才能强制 ¬l；若 x 随后被 ccmin 删除，该步
+无法作为 RUP 见证。本次实现先做二元自消解再做 ccmin，正落在这个缺口：
+AProVE09-07 由 sat 误变为 unsat（8,441 冲突），`scripts/check_drup.py` 报
+`INVALID: proof line 140: addition fails RUP`。补发“完整子句→最小化子句→删除
+完整子句”的证明步可保 RUP，但会改变 `src/minimize_test.mbt` 的逐字 DRUP 期望，
+该文件不在 N11 可写范围。按契约“DRUP/RUP 必须通过”不采纳。证据：
+`_build/graph-evidence/N11/logs/ssr-dump-all.txt`、`logs/aprove07-B.drup`。
+候选 3 的实现补丁未留存（`candidate/` 仅有 A/A2）；DRUP 证书、INVALID 行与
+错误的 sat→unsat 足以否决。
+
+**119 全量（回退后基线树，budget=100000、timeout=5s）**：solved=26
+（sat 22 + unsat 4）、unknown=93、timeout=0、error=0、lost=0（对比 N7 基线 26）、
+PAR2=940.82s、conflicts=5,509,479。`mdp-28-14-sat` 仍为 unknown（79,953 冲突/
+5,019ms）。任务图验收脚本用 `s['by_timeout'][-1]` 取汇总，而该字典以字符串
+`"5"` 为键，实测抛 `KeyError: -1` 并以 1 退出；直接读取 `summary.solved=26`
+判定不达门槛 27。按契约整体回退并记 no-change，
+源码树保持基线；`moon test --target native` 160/160 通过。证据：
+`_build/graph-evidence/N11/`（`full.json`、`gap-*.json`、`logs/mdp-*.jsonl`、
+`candidate/*.patch`、SSR 证明失败样本）。
+
+结论：该策略族不能把 mdp 的冲突路径压到 100k 以内；与 N8 同向，需要结构性编码/
+预处理或不同的搜索核心。
