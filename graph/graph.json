@@ -1393,7 +1393,7 @@
       "id": "N11",
       "title": "mdp 搜索质量：递归子句最小化与 LBD 维护",
       "type": "task",
-      "status": "doing",
+      "status": "review",
       "goal": "在 100k 预算内关闭 mdp-28-14-sat：在 solver.mbt 的 analyze 中实现递归子句最小化（自消解/传递闭包）与学习子句 LBD 更新，降低学习子句长度并改善重启判据；A/B 评估。",
       "contract": "1. 基线 main 2fb1096：119 solved=26、lost=0、timeout=0；mdp-28-14-sat 在 budget=100000 内预算耗尽（>1,187,073 冲突/150s 仍未解）。\n2. 只做确定性、可证明安全的改动（递归子句最小化、LBD 更新），不得引入随机性，不得放宽 budget/timeout；只写 src/solver.mbt。\n3. 每个候选先在 mdp 上以 budget=100000、timeout=60s 记录 result/conflicts，再跑 5 例差距集与 119 全量；出现已解退化立即回退。\n4. 采纳门槛：119 solved>=27、lost=0、timeout=0；native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过。\n5. 未达门槛整体回退并写 no-change；达成则更新 docs/BENCHMARKS.md 并保留证据。",
       "files": [
@@ -1408,7 +1408,7 @@
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N11/full.json && python -I -B -c \"import json; d=json.load(open('_build/graph-evidence/N11/full.json')); s=d['summary']['by_timeout'][-1] if 'by_timeout' in d['summary'] else d['summary']; assert s.get('solved', s.get('SAT',0)+s.get('UNSAT',0)) >= 27\"",
       "commit": "",
-      "note": "派发执行·N11（sonnet），分支 task/N11；只写 src/solver.mbt；与 N10 文件不重叠。",
+      "note": "复核·N11（opus）审核中；交付 task/N11 1d04ce2（no-change，合并时重编号 §25）。",
       "parent": "PERF-09"
     }
   ]
