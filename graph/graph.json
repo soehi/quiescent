@@ -1415,7 +1415,7 @@
       "id": "N12",
       "title": "mdp 确定性局部搜索预解",
       "type": "task",
-      "status": "doing",
+      "status": "review",
       "goal": "在 100k 预算/5s 内解出 mdp-28-14-sat：加入确定性 WalkSAT 风格局部搜索（固定种子与迭代顺序）作为有界预解，找到模型后逐子句校验；不回归 119 的 26 例。",
       "contract": "1. 基线 main 1533faf：119 solved=26、lost=0、timeout=0；mdp-28-14-sat 在 budget=100000 内预算耗尽（100,001 冲突）。\n2. 新增确定性 WalkSAT 风格局部搜索作为有界预解：固定 PRNG 种子与稳定迭代顺序，固定翻转预算（不读墙钟、不随机）；找到模型必须对原始子句逐条校验，校验失败不得报告 SAT。\n3. 只写 src/local_search.mbt（新建）与 src/types.mbt；不得放宽 budget/timeout，不得改动 CDCL 语义。\n4. 先在 mdp 上预算内验证，再跑 5 例差距集与 119 全量；出现已解退化立即回退。\n5. 采纳门槛：119 solved>=27、lost=0、timeout=0；native/wasm-gc/js 测试、确定性检查与模型校验通过。\n6. 未达门槛整体回退并写 no-change；达成更新 docs/BENCHMARKS.md 并保留证据。",
       "files": [
@@ -1431,7 +1431,7 @@
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N12/full.json && python -I -B -c \"import json; d=json.load(open('_build/graph-evidence/N12/full.json')); s=d['summary']['by_timeout']['5']; assert s.get('solved', 0) >= 27 and s.get('timeout', 0) == 0\"",
       "commit": "",
-      "note": "派发执行·N12（sonnet），分支 task/N12；只写 src/local_search.mbt 与 src/types.mbt。",
+      "note": "复核·N12（opus）审核中；交付 f56481f（solved=33、PAR-2 873.86、mdp 未解）。",
       "parent": "PERF-09"
     }
   ]
