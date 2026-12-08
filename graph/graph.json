@@ -1434,6 +1434,26 @@
       "commit": "1103bf3",
       "note": "返工复核（opus）过：deadline 修复可复现（1ms 限 32-75ms）、§26 与证据一致、119 solved=33/lost=0/timeout=0/PAR-2 873.85s、测试/确定性/DRUP 全过。mdp 未解转 N13。",
       "parent": "PERF-09"
+    },
+    {
+      "id": "N13",
+      "title": "mdp-28-14-sat 能力开放项",
+      "type": "task",
+      "status": "align",
+      "goal": "关闭 mdp-28-14-sat：需在 100k 冲突预算/5s 内解出。已证伪方向：CDCL 搜索族（N8）、预处理/VE/根层探测（N10）、学习质量（N11）、局部搜索预解（N12 的 50M 翻转仍差 1 条子句）。",
+      "contract": "",
+      "files": [],
+      "readonly": [
+        "docs/BENCHMARKS.md",
+        "docs/RELEASE-1.0-AUDIT.md"
+      ],
+      "deps": [
+        "N12"
+      ],
+      "accept": "",
+      "commit": "",
+      "note": "N12 结构探测：固定 1..28 号变量后单位传播可得完整满足赋值，但 1,000,000 个随机 28 位输入全部冲突；probSAT/Novelty/tabu/SAPS 最多 50M 翻转停在 1 条未满足子句；CDCL 150s 仍需 >1,187,073 冲突。下一步须走结构性重编码或该族专用的搜索核心。",
+      "parent": "PERF-09"
     }
   ]
 }
