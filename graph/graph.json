@@ -1369,11 +1369,11 @@
     },
     {
       "id": "N10",
-      "title": "mdp-28-14-sat 结构化预处理",
+      "title": "mdp 编码/预处理增强：根层失败文字探测",
       "type": "task",
-      "status": "align",
-      "goal": "在 100k 预算内关闭 mdp-28-14-sat：试结构化/预处理路线（放大 BVE resolvent 宽度与 occurrence 上限、SSR 强化、冗余子句），搜索启发式路线已由 N8 证伪。",
-      "contract": "",
+      "status": "doing",
+      "goal": "在 100k 预算内关闭 mdp-28-14-sat：在 preprocess.mbt 内实现 proof-safe 的根层失败文字探测（假设某文字做一次单位传播，冲突则其反文字成为根层单位），A/B 评估。搜索启发式与 VE 路线已由 N8 与探针证伪。",
+      "contract": "1. 基线 main 2fb1096：119 solved=26、lost=0、timeout=0；mdp-28-14-sat 在 budget=100000 内预算耗尽（>1,187,073 冲突/150s 仍未解）。\n2. 只做确定性、可证明安全的候选：不得引入随机性，不得放宽 budget/timeout；改动范围严格限于节点 files。\n3. 每个候选先在 mdp-28-14-sat 上以 budget=100000、timeout=60s 记录 result/conflicts，再跑 5 例差距集与 119 全量；出现任何已解退化立即回退。\n4. 采纳门槛：119 solved>=27、lost=0、timeout=0；native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过。\n5. 未达门槛整体回退并写 no-change；达成则更新 docs/BENCHMARKS.md 并保留证据。\n6. 失败文字探测推导出的单位必须可被 DRUP/RUP 验证：`--drup` 必须输出对应 addition，check_drup 通过；不得改变公式语义。",
       "files": [
         "src/preprocess.mbt"
       ],
@@ -1384,9 +1384,31 @@
       "deps": [
         "N8"
       ],
-      "accept": "",
+      "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N10/full.json && python -I -B -c \"import json; d=json.load(open('_build/graph-evidence/N10/full.json')); s=d['summary']['by_timeout'][-1] if 'by_timeout' in d['summary'] else d['summary']; assert s.get('solved', s.get('SAT',0)+s.get('UNSAT',0)) >= 27\"",
       "commit": "",
-      "note": "VE 二轮探针：occurrences 128-256、resolution pairs 16384、resolvent width 64-256、budget 4M 下仍只消除 5 个变量，preprocessed_clauses=160；VE 宽度/occurrence 不是该实例的有效杠杆，与 N8 预研一致。",
+      "note": "派发执行·N10（sonnet），分支 task/N10；只写 src/preprocess.mbt；与 N11 文件不重叠。",
+      "parent": "PERF-09"
+    },
+    {
+      "id": "N11",
+      "title": "mdp 搜索质量：递归子句最小化与 LBD 维护",
+      "type": "task",
+      "status": "doing",
+      "goal": "在 100k 预算内关闭 mdp-28-14-sat：在 solver.mbt 的 analyze 中实现递归子句最小化（自消解/传递闭包）与学习子句 LBD 更新，降低学习子句长度并改善重启判据；A/B 评估。",
+      "contract": "1. 基线 main 2fb1096：119 solved=26、lost=0、timeout=0；mdp-28-14-sat 在 budget=100000 内预算耗尽（>1,187,073 冲突/150s 仍未解）。\n2. 只做确定性、可证明安全的改动（递归子句最小化、LBD 更新），不得引入随机性，不得放宽 budget/timeout；只写 src/solver.mbt。\n3. 每个候选先在 mdp 上以 budget=100000、timeout=60s 记录 result/conflicts，再跑 5 例差距集与 119 全量；出现已解退化立即回退。\n4. 采纳门槛：119 solved>=27、lost=0、timeout=0；native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过。\n5. 未达门槛整体回退并写 no-change；达成则更新 docs/BENCHMARKS.md 并保留证据。",
+      "files": [
+        "src/solver.mbt"
+      ],
+      "readonly": [
+        "docs/PERF-11-PROFILE.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "deps": [
+        "N8"
+      ],
+      "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N11/full.json && python -I -B -c \"import json; d=json.load(open('_build/graph-evidence/N11/full.json')); s=d['summary']['by_timeout'][-1] if 'by_timeout' in d['summary'] else d['summary']; assert s.get('solved', s.get('SAT',0)+s.get('UNSAT',0)) >= 27\"",
+      "commit": "",
+      "note": "派发执行·N11（sonnet），分支 task/N11；只写 src/solver.mbt；与 N10 文件不重叠。",
       "parent": "PERF-09"
     }
   ]
