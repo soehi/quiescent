@@ -338,7 +338,7 @@ fn local_search_pre_solve(
     clause_count = clause_count + 1
   }
   let trivial_model = Array::makei(max_var, fn(i) {
-    { variable: i + 1, negated: true }
+    { variable: i + 1, negated: true, }
   })
   if clause_count == 0 {
     // 输入只含恒真子句（或为空）：平凡赋值仍需逐条通过原始子句校验。
@@ -370,9 +370,7 @@ fn local_search_pre_solve(
     c = c + 1
   }
   let rng = LocalRng::new()
-  let assign : Array[Bool] = Array::makei(max_var, fn(_) {
-    rng.bounded(2) == 1
-  })
+  let assign : Array[Bool] = Array::makei(max_var, fn(_) { rng.bounded(2) == 1 })
   let sat_count : Array[Int32] = Array::make(clause_count, 0)
   let unsat : Array[Int32] = Array::make(clause_count, 0)
   let pos_in_unsat : Array[Int32] = Array::make(clause_count, -1)
@@ -435,7 +433,7 @@ fn local_search_pre_solve(
     return None
   }
   let model = Array::makei(max_var, fn(i) {
-    { variable: i + 1, negated: !state.assign[i] }
+    { variable: i + 1, negated: !state.assign[i], }
   })
   if local_model_satisfies(input, model) {
     Some(model)
