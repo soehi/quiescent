@@ -2,7 +2,7 @@
 
 审计对象：`soehi/quiescent` 当前工作树，提交 `5b1e1ccc79c81d34c308fc378e2972ff1091a32b`（`v0.9.1`），`moon.mod` 版本 `0.9.1`。
 审计日期：2026-12-05。
-复核刷新：2026-12-08（N12）。N12（确定性局部搜索预解）采纳后，119 solved 由 26 更新为 **33/119**（29 SAT / 4 UNSAT），PAR-2 948.46s 更新为 **873.85s**（独立复跑 874.53s），lost=0、timeout=0；1.0 门槛原文（solved>=27 且 PAR-2<=928.98s，不接受书面豁免）不降低，两项数值条件已同时满足。历史刷新：2026-12-07（N9）N7 采纳后 26/119、948.46s。
+复核刷新：2026-12-08（N12）。N12（确定性局部搜索预解）采纳后，119 solved 由 26 更新为 **33/119**（29 SAT / 4 UNSAT），PAR-2 948.46s 更新为 **873.99s**（采纳跑 873.85s、独立复跑 874.53s），lost=0、timeout=0；1.0 门槛原文（solved>=27 且 PAR-2<=928.98s，不接受书面豁免）不降低，两项数值条件已同时满足。历史刷新：2026-12-07（N9）N7 采纳后 26/119、948.46s。
 审计性质：**纯文档审计**。不修改源码、不修改公开 API 基线、不发布版本、不改变运行行为。
 骨架来源：[ROADMAP.md](ROADMAP.md) 第 0 节的五条判据（嵌入性、可信性、可度量、可运维、可维护）。
 
@@ -34,7 +34,7 @@
 | C12 | `moon test --release --target native`（Windows 本地） | **127** | `exited with exit code: 0xc0000005`（OPS-05，见判据四） |
 | C13 | `python -I -B scripts/run_with_limits.py --self-test`（Windows） | 0 | `self-test: PASS (5/5)`（timeout/memory/passthrough/tree-kill/tree-memory） |
 | C14 | 证书矩阵条数：读取 `scripts/cert_matrix.json` | 0 | `instances 12`；`internal 12`；`drat-trim 7` |
-| C15 | 119 实例数字（2026-12-08 N12 采纳后）：`python -I -B -c "import json;s=json.load(open('_build/graph-evidence/N12/full.json',encoding='utf-8'))['summary']['by_timeout']['5'];print(s['solved'],s['sat'],s['unsat'],round(s['par2_s'],2),s['timeout'],s['error'])"` | 0 | quiescent `33 29 4 873.85 0 0`（`33/119`，29 SAT / 4 UNSAT，PAR-2 873.85s，timeout=0，lost=0；独立复跑 874.53s）；MiniSat22 `27/119（22.7%）`、`PAR-2 928.98`（历史参照，机器状态依赖） |
+| C15 | 119 实例数字（2026-12-08 N12 采纳后）：`python -I -B -c "import json;s=json.load(open('_build/graph-evidence/N12/full.json',encoding='utf-8'))['summary']['by_timeout']['5'];print(s['solved'],s['sat'],s['unsat'],round(s['par2_s'],2),s['timeout'],s['error'])"` | 0 | quiescent `33 29 4 873.99 0 0`（`33/119`，29 SAT / 4 UNSAT，PAR-2 873.99s，timeout=0，lost=0；独立复跑 874.53s）；MiniSat22 `27/119（22.7%）`、`PAR-2 928.98`（历史参照，机器状态依赖） |
 | C16 | `python -I -B scripts/verify_certificates.py --checker internal --matrix <7 例轻量子集>` | 0 | `SUMMARY: 7 passed, 0 failed, 0 skipped, checker=internal`（含 `php_7_6_baseline` 641 additions 独立验证） |
 
 > C9–C11 覆盖“158/160 测试口径”：`native debug 160`、`wasm-gc release 158`、`js 158`。差异来源为 `cmd/main/main_test.mbt` 的 CLI 版本同源回归只在 native 目标运行（见 README 第 15 行）。
@@ -97,20 +97,20 @@
 - 指标齐全：报告含每实例冲突数、传播、决策、墙钟中位（ms）、RSS（KB）、PAR-2（ms），汇总含 SAT/UNSAT/UNKNOWN/超时/总冲突/PAR-2。
 - 同机成熟求解器对照：与 MiniSat22（python-sat `1.9.dev25`）同机独立子进程对照，口径与机器在报告第 15–21 行明确。
 - 超时/失败如实报告：5s 档 quiescent `UNKNOWN=93`、超时 `0`、错误 `0`（N7 采纳后，C15）；MiniSat22 历史记录为 `UNKNOWN=0`、超时/错误 `92`；不计入成功。
-- 关键数字已按当前事实复核（C15，2026-12-08，N12 采纳后）：quiescent `33/119（27.7%）`（29 SAT / 4 UNSAT）、`PAR-2 873.85s`（独立复跑 874.53s）、`lost=0`、`timeout=0`；MiniSat22 `27/119（22.7%）`、`PAR-2 928.98s` 保留为历史参照，该数字依赖机器状态。
+- 关键数字已按当前事实复核（C15，2026-12-08，N12 采纳后）：quiescent `33/119（27.7%）`（29 SAT / 4 UNSAT）、`PAR-2 873.99s`（独立复跑 874.53s）、`lost=0`、`timeout=0`；MiniSat22 `27/119（22.7%）`、`PAR-2 928.98s` 保留为历史参照，该数字依赖机器状态。
 
 **未满足 / 未验证**
 
-- **求解能力差距（性能差距）**：**已满足（2026-12-08，N12 采纳后）**。quiescent solved `33/119` 高于 MiniSat22 历史参照 `27/119`；PAR-2 `873.85s` 低于 `928.98s`；lost=0、timeout=0。`mdp-28-14-sat` 仍未解（5s 68–79k 冲突后墙钟截止；60s 100k 预算耗尽；50M 翻转仍差 1 条子句），作为 N13 能力开放项记录，不再构成数值门槛缺口。MiniSat22 的 27/119 与 928.98s 依赖机器状态。
+- **求解能力差距（性能差距）**：**已满足（2026-12-08，N12 采纳后）**。quiescent solved `33/119` 高于 MiniSat22 历史参照 `27/119`；PAR-2 `873.99s` 低于 `928.98s`；lost=0、timeout=0。`mdp-28-14-sat` 仍未解（5s 68–79k 冲突后墙钟截止；60s 100k 预算耗尽；50M 翻转仍差 1 条子句），作为 N13 能力开放项记录，不再构成数值门槛缺口。MiniSat22 的 27/119 与 928.98s 依赖机器状态。
 - **内存对照不完整**：MiniSat22 未采集 RSS（报告第 20 行），因此“峰值内存同机对照”只有 quiescent 单边数据。
 - **确定性未在本次报告内验证**：报告第 8 行注明“单次运行未检验确定性”；确定性由 `docs/DETERMINISM.md` + `scripts/check_determinism.py` 单独承担（未在本审计重跑）。
 
 **风险**：工业 solved 率偏低意味着在真实工业 CNF 上大量返回 UNKNOWN，用户需自行调预算或降级；属中—高业务风险（非判据缺口）。
 
-**责任动作与优先级**：工业数值门槛（solved>=27、PAR-2<=928.98s、已解不回退）已于 2026-12-08 由 N12 采纳满足（33/119、873.85s、lost=0、timeout=0）。`mdp-28-14-sat` 仍未解，转 N13 作为能力开放项（5s 68–79k 冲突后墙钟截止；60s 100k 耗尽；50M 翻转仍差 1 条子句），不阻塞数值门槛。1.0 对外门槛原文保持不变。
+**责任动作与优先级**：工业数值门槛（solved>=27、PAR-2<=928.98s、已解不回退）已于 2026-12-08 由 N12 采纳满足（33/119、873.99s、lost=0、timeout=0）。`mdp-28-14-sat` 仍未解，转 N13 作为能力开放项（5s 68–79k 冲突后墙钟截止；60s 100k 耗尽；50M 翻转仍差 1 条子句），不阻塞数值门槛。1.0 对外门槛原文保持不变。
 
 **N7 采纳与 operator 门槛校准（2026-12-07）**：N7（学习库分族 + blocker 内联）把 119 solved 由 22 提到 26（22 SAT / 4 UNSAT），PAR-2 由 980.13s 降到 948.46s（独立复跑 943.74s），`lost=0`、`timeout=0`；新增解为 `countbitssrl016`（UNSAT，11,791 冲突）与 `queen8-8-9`（SAT，59,701 冲突），`AProVE09-05/07` 的冲突数与基线完全一致（18,879 / 17,447）并保持已解。operator 于 2026-12-07 把 **N7 节点**的采纳门槛校准为 **solved>=26、lost=0、timeout=0** 且 native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过，PAR-2 仅作为报告值；该校准只作用于 N7 节点，不降低上述 1.0 对外门槛。
-**N12 采纳与工业数值门槛达成（2026-12-08）**：N12（确定性 probSAT 类局部搜索预解，固定 LCG、2M 翻转、deadline 约束、模型逐子句校验）将 119 solved 由 26 提到 **33**（新增 7 例 320 变量随机 3-SAT），PAR-2 由 948.46s 降到 **873.85s**（独立复跑 874.53s），lost=0、timeout=0。该结果使 1.0 对外门槛的两项数值条件（solved>=27、PAR-2<=928.98s）同时满足。`mdp-28-14-sat` 仍未解：5s 口径在 68–79k 冲突处 deadline 截止，60s 口径 100k 预算耗尽，50M 翻转的多种局部搜索变体仍停在 1 条未满足子句；转 N13。预解固定开销约 1.4–2s，queen 最差 3913ms、余量 1087ms。
+**N12 采纳与工业数值门槛达成（2026-12-08）**：N12（确定性 probSAT 类局部搜索预解，固定 LCG、2M 翻转、deadline 约束、模型逐子句校验）将 119 solved 由 26 提到 **33**（新增 7 例 320 变量随机 3-SAT），PAR-2 由 948.46s 降到 **873.99s**（采纳跑 873.85s、独立复跑 874.53s），lost=0、timeout=0。该结果使 1.0 对外门槛的两项数值条件（solved>=27、PAR-2<=928.98s）同时满足。`mdp-28-14-sat` 仍未解：5s 口径在 68–79k 冲突处 deadline 截止，60s 口径 100k 预算耗尽，50M 翻转的多种局部搜索变体仍停在 1 条未满足子句；转 N13。预解固定开销约 1.4–2s，queen 最差 3913ms、余量 1087ms。
 
 **PAR-2 的固定 2×timeout 计分下界分析**：119 报告采用 SAT Competition 口径，每个未解实例计 `2×timeout`（5s 预算即 10s）。26 解时未解 93 例已计 930s，单独就超过 928.98s；27 解时未解 92 例计 920s，留给全部已解实例的墙钟和仅 8.98s，而基线 24 解已占 7.152s，新增三解（`countbitssrl016` 约 2.2s、`queen8-8-9` 约 2.5–4s、`mdp-28-14-sat` 至少 4s）必然超出，故原 `solved>=27 且 PAR-2<=928.98s` 的组合在固定 2×timeout 计分下不可达。这是保留 1.0 门槛原文、同时记录 N7 节点校准的依据。
 
@@ -174,8 +174,8 @@
 | API 基线一致 | OK | C6 `check_api.py --check` | `API baseline OK: 157 lines match`，EXIT=0 | 已验证 |
 | 文档覆盖 | 57/57 | C7 | 57/57，EXIT=0 | 已验证 |
 | 测试覆盖 | 57/57 | C8 | 57/57，EXIT=0 | 已验证 |
-| 119 实例 solved（quiescent，N12 采纳后） | 33/119 | C15 | `33 29 4 873.85 0 0` | 已验证 |
-| 119 实例 PAR-2（quiescent，N12 采纳后） | 873.85s | C15 | `873.85`（独立复跑 874.53s） | 已验证 |
+| 119 实例 solved（quiescent，N12 采纳后） | 33/119 | C15 | `33 29 4 873.99 0 0` | 已验证 |
+| 119 实例 PAR-2（quiescent，N12 采纳后） | 873.99s | C15 | `873.99`（独立复跑 874.53s） | 已验证 |
 | 119 实例 solved（MiniSat22，历史参照） | 27/119 | C15 | `27/119（22.7%）` | 已验证（依赖机器状态） |
 | 119 实例 PAR-2（MiniSat22，历史参照） | 928.98s | C15 | `928.98` | 已验证（依赖机器状态） |
 | 证书矩阵条数 | 12 | C14 | 12（internal 12、drat-trim 7） | 已验证 |
@@ -199,11 +199,11 @@
 | 1 | MoonBit 1.0 正式版未发布 | 外部工具链 | `moon version --all` 显示 `moonc v1.0.0-rc1+3c0520448`（候选/dev） | `moonc` 正式版发布且 CI 可切到正式版，`moon version --all` 无 `rc`/`dev` |
 | 2 | mooncakes `major > 0` 发布策略 | 平台闸门 | `README.md:75`、`CHANGELOG.md:51` 记录 `1.0.0-rc1` 被 403 拒绝 | 平台放行 `major > 0` 或提供受控白名单；发布 `1.0.0` 成功 |
 | 3 | Windows native release 测试驱动崩溃（OPS-05） | 编译器缺陷 | C12 实测 `0xc0000005`，EXIT=127 | `moonc` 修复 `core Array[String].join`；`moon test --release --target native` 在 Windows `EXIT=0` |
-| 4 | 工业 solved 率低于参照 | 能力差距 | **已满足（2026-12-08，N12 采纳后）**：33/119（29 SAT / 4 UNSAT）、PAR-2 873.85s，均优于门槛（solved>=27、PAR-2<=928.98s），lost=0、timeout=0；`mdp-28-14-sat` 仍未解，作为 N13 能力开放项记录，不改变数值门槛的达成 | 已满足；保留 mdp 残留实例与 N13 追踪 |
+| 4 | 工业 solved 率低于参照 | 能力差距 | **已满足（2026-12-08，N12 采纳后）**：33/119（29 SAT / 4 UNSAT）、PAR-2 873.99s，均优于门槛（solved>=27、PAR-2<=928.98s），lost=0、timeout=0；`mdp-28-14-sat` 仍未解，作为 N13 能力开放项记录，不改变数值门槛的达成 | 已满足；保留 mdp 残留实例与 N13 追踪 |
 | 5 | 证书矩阵 CI 完成状态未确认 | 证据缺口 | **已解除（2026-12-05）**：Certificates run [47515684983](https://github.com/soehi/quiescent/actions/runs/47515684983) 的 `Linux / internal + drat-trim` 与 `Linux / industrial UNSAT matrix` 均 success | 已满足；保留 run id 作为证据 |
 | 6 | POSIX 进程中断限制未实测 | 平台未验证 | 仅 Windows 5/5，POSIX 仅代码审查 | Linux/macOS 跑 `run_with_limits.py --self-test` 与中断用例通过 |
 
-阻塞项 1、2 为**发布通道**条件，3、6 为**平台限制**，4 已于 2026-12-08 由 N12 采纳解除（33/119、873.85s，数值门槛均满足；`mdp-28-14-sat` 作为 N13 开放项保留）；5 已于 2026-12-05 解除。在这些解除前，`0.9.1` 是正确的最新发布版本；1.0 应表述为“功能契约成熟、等待工具链正式版与发布通道，工业数值门槛已满足”。
+阻塞项 1、2 为**发布通道**条件，3、6 为**平台限制**，4 已于 2026-12-08 由 N12 采纳解除（33/119、873.99s，数值门槛均满足；`mdp-28-14-sat` 作为 N13 开放项保留）；5 已于 2026-12-05 解除。在这些解除前，`0.9.1` 是正确的最新发布版本；1.0 应表述为“功能契约成熟、等待工具链正式版与发布通道，工业数值门槛已满足”。
 
 ---
 
