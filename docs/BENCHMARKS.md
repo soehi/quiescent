@@ -1067,3 +1067,58 @@ python -I -B _build/graph-evidence/PERF-09/compare_full.py _build/graph-evidence
 解出。该 25 属计时抖动，基线与门槛数字仍取 main 的 26。扫描工作树中默认构建路径
 `_build/native/release/build/cmd/main/main.exe` 在扫描期间为 v7 变体，全部结论均以显式
 `main-vN.exe` 为准；证据目录为 `_build/graph-evidence/N8/`。
+
+## 24. N10 mdp-28-14-sat 根层失败文字探测（no-change）
+
+日期：2026-12-08。实验分支 `task/N10`（基线 `2fb1096`）。候选只在
+`src/preprocess.mbt` 的 `preprocess_normalized` 中、根层单元传播之后加入有界、
+确定性的根层失败文字探测：对每个未赋值变量依次尝试两个极性做一次单位传播，
+冲突则其反文字作为根层单位；规模上限 20k 子句 / 5k 变量、8 轮、400k 子句扫描步，
+超限或截止时间到即停止（不抛错、不改公式）。未新增公开 API，未改 budget/timeout。
+
+`mdp-28-14-sat` 上 `budget=100000`、`timeout=60s` 的确定性对照：
+
+| 变体 | 结果 | conflicts | preprocessed_clauses | preprocessed_literals |
+| --- | --- | ---: | ---: | ---: |
+| 基线 | unknown | 100,001 | 147 | 438 |
+| 候选（探测） | unknown | 100,001 | 147 | 438 |
+
+根层 49 个单元赋值后探测不到任何新的失败文字（`scan_small2.jsonl`），候选在
+mdp 上与原路径的统计字段一致（`peak_rss_kb` 7756 vs 7752，内存字段不属于求解路径），
+mdp 无法由此关闭。
+
+范围更大的探测收益：对 65 个未解小实例（变量 ≤ 6000）扫描，22 个能导出失败
+文字（最多 `countbitsarray02_32` 509 个、`countbitsrotate016` 63 个、
+`squ_ali_s10x10_c39_abio_SAT` 46 个）。此扫描原型不带 20,000 子句上限；22 个
+derived>0 实例中有 4 个超过了候选的 `PP_PROBE_MAX_CLAUSES=20_000`（
+`edit_distance007_85`、`goldb-heqc-frg1mul`、`goldb-heqc-term1mul`、
+`goldb-heqc-alu4mul`），即候选实际只在限内实例上会触发；mdp 在限内，结论不外推到
+这些超限实例。把单位化简后的公式在 `budget=100000`、`timeout=5s` 下重跑，无一解出
+（`simplified_run_5000.json`）；5 个最接近预算的未解实例（`mod2c-3cage`、
+`cliquecoloring_n12_k9_c8`、`Urquhart-s3-b3`、`urquhart3_25bis`、`marg5x5`，均在
+100,001 冲突处耗尽，引用 `_build/graph-evidence/PERF-10/full-final.json`）探测均
+导出 0 个单位。因此探测无法把 119 solved 从 26 推到 27。
+
+DRUP 阻塞（决定性）：候选在 `Steiner-9-5-bce.cnf` 上导出 2 个单位；对同一实例
+用 `--drup` 生成的证书按**原始** CNF 校验为
+`INVALID: proof line 1: addition fails RUP`，而未加探测的对照为
+`VERIFIED: 33 additions`。根因是 `preprocess.mbt` 没有任何证明通道：
+`preprocess_normalized` 返回的 `PreprocessResult` 只含 `clauses`、`assignments`、
+`unsat` 与统计字段 `removed_clauses`、`removed_literals`，没有 `ProofOutput` 通道；
+`solve_core` 把 `pre.assignments` 直接压入根层 trail 而不发出 DRUP addition，
+`drup.mbt` 只发出搜索学习子句。失败文字单位本身是 RUP（假设其反文字即可单位冲突），但校验器不会
+做失败文字探测，必须由求解器把该单位作为 addition 显式输出；这需要把
+`ProofOutput` 穿入预处理（改 `src/solver.mbt`，可能连带 `src/drup.mbt`），超出本
+节点只写 `src/preprocess.mbt` 的范围。故契约第 6 条（`--drup` 输出对应 addition）
+在本写入范围内不可满足。
+
+决定：整体回退，源码树保持基线（`src/preprocess.mbt` 无改动），本节仅留 no-change。
+证据：`_build/graph-evidence/N10/`（`candidate.patch`、`mdp-baseline.json`、
+`mdp-candidate.json`、`steiner-orig.drup`、`steiner-candidate.drup`、
+`scratch/scan_small2.jsonl`、`scratch/simplify_out.jsonl`、
+`scratch/simplified_run_5000.json`）。因契约第 6 条在本写入范围内不可满足，119
+全量与 accept 未执行（`_build/graph-evidence/N10/full.json` 不存在）；结论由 mdp
+零收益 + DRUP 无效两条硬证据直接否决。注：本节点相对基线 `2fb1096` 的区间提交
+`db22971` 只含 `graph/graph.json`、`graph/graph.prg` 的调度改动，不属 N10 执行；
+N10 提交只改 `docs/BENCHMARKS.md`。后续若重启该方向，需先扩大写入范围以打通证明
+通道。
