@@ -126,6 +126,25 @@ pub fn solve_without_proof(
       inprocessing~,
     )
   }
+  // 有界确定性局部搜索预解：固定种子、固定翻转预算，与 CDCL 共用同一
+  // deadline（入口及每 4096 次翻转检查，超时立即交回 CDCL）。只在预算为正时
+  // 启动，以保持 `budget=0` 返回 Unknown 的既有语义；参数校验放在预解之前，
+  // 避免 SAT 短路绕过负硬上限等错误。模型必须通过原始子句校验，否则返回
+  // None 并落回 CDCL。预算与超时参数不做任何放宽。
+  if budget > 0 {
+    if hard_max_learnts < 0 {
+      raise ParseError(
+        "hard_max_learnts 必须为非负数：\{hard_max_learnts}",
+      )
+    }
+    if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
+      raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
+    }
+    match local_search_pre_solve(clauses, deadline~) {
+      Some(model) => return (Sat(model), empty_statistics())
+      None => ()
+    }
+  }
   let (result, stats, _) = solve_core(
     clauses,
     [],

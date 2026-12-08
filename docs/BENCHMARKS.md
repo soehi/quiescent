@@ -1172,3 +1172,60 @@ PAR2=940.82s、conflicts=5,509,479。`mdp-28-14-sat` 仍为 unknown（79,953 冲
 
 结论：该策略族不能把 mdp 的冲突路径压到 100k 以内；与 N8 同向，需要结构性编码/
 预处理或不同的搜索核心。
+
+## 26. N12 确定性 WalkSAT 局部搜索预解（采纳）
+
+日期：2026-12-08。实验分支 `task/N12`（基线 `1533faf`）。目标已改为数值门槛
+**119 solved>=27、lost=0、timeout=0**（mdp-28-14-sat 转 N13）；本节点不声称解出
+mdp。
+
+**机制**：新增 `src/local_search.mbt`，在 `solve_without_proof` 启动 CDCL 前做有界
+预解。固定种子 Park–Miller LCG（`state <- state * 48271 mod 2^31-1`）、固定
+2,000,000 次翻转预算、稳定数组遍历顺序；未满足子句内按 `cb^(-break)`（cb=2.5）
+加权抽文字，未满足子句 <=2 时以 50% 概率随机翻转子句内文字；原始单位子句固定的
+变量在存在其他候选时权重置零。只对 `max_var <= 1024` 且原始子句数 `<= 20000`
+的公式启用，超限即放弃。找到赋值后由 `local_model_satisfies` 对原始输入逐子句
+校验，校验失败返回 `None`，绝不报告 SAT。
+
+**集成边界**：仅 `solve_without_proof` 的普通路径在 `budget > 0` 时启用；`budget=0`
+保持原 `Unknown` 语义，`bounded_preprocess=true` 走原有有界预处理，`--proof`/
+`--drup`（`solve_with_internal`/`solve_with_drup`）、`solve`、增量与假设路径均不经过
+预解。参数校验（负 `budget`、负 `hard_max_learnts`、非法 `ema_alpha`）仍先于预解，
+错误文本与 CDCL 一致。预解命中时返回空统计（decisions/conflicts/propagations 均为 0）。
+
+**deadline 约束**：`local_search_pre_solve` 接收调用方的 `deadline~`，入口检查一次，
+翻转循环每 4096 次检查一次；超时立即返回 `None` 交回 CDCL，预解不会在超时后继续
+占用墙钟。预解翻转**不计入冲突预算**，但受 deadline 约束；因此 `--budget 1` 与基线
+的差异是“预解仍可解出 SAT”，而一旦超时则行为与 CDCL 一致。未设置 deadline 时，
+同一输入重复运行结果、模型与统计完全一致；设置 deadline 时与既有 CDCL 一样具有
+墙钟依赖。修复前后边界实测（本机，取两次较小值）：queen8-8-9 `--timeout-ms 1`
+32.5ms、`100` 122.6ms；SCPC-500-15 `1` 48.4ms、`100` 133.4ms（修复前 queen 为
+1448.9–1461.0ms、SCPC 1864ms）。
+
+**119 全量**（budget=100000、timeout=5s、repetitions=1、skip-minisat）：
+solved=33（sat 29 + unsat 4）、unknown=86、timeout=0、error=0、**lost=0**（基线
+26 例全部保持解出）、PAR-2=873.85s（基线 940.82s）、conflicts=4,667,238。新增
+7 例（基线 unknown -> sat，模型独立逐子句复核 unsatisfied=0）：
+`170055892`、`170058143`、`170059081`、`170223547`、
+`20180321_140826713_p_cnf_320_1120`、`20180322_164241842_p_cnf_320_1120`、
+`20180322_164245263_p_cnf_320_1120`。queen8-8-9 最差 3913ms、余量 >=1087ms；
+预解固定开销约 1.4–2s（2M 翻转，按实例子句密度浮动）。5 例差距集 solved=4/5，
+AProVE09-05/07、countbitssrl016、queen8-8-9 保持解出，timeout=0。
+
+**mdp-28-14-sat 现状**（未解，转 N13）：5s 口径在 68k–79k 冲突处墙钟截止；60s 口径
+100,001 冲突预算耗尽；局部搜索尝试 min-break+noise、probSAT 衰减 30/40/50/60/70、
+Novelty、tabu、SAPS 权重与单位子句保护（最多 50M 翻转）均停在“1 条未满足子句”。
+结构探测：固定变量 1..28 后单位传播可得完整满足赋值；1,000,000 个随机 28 位输入
+传播采样全部冲突，可满足输入稀疏。
+
+**验证**：`moon test --target native` 160/160、`wasm-gc --release` 158/158、`js`
+158/158 全通过；`scripts/check_determinism.py --runs 3 --budget 100000` 对
+mdp-28-14-sat、170055892、queen8-8-9 均 `ok=true`；`examples/bench/php_7_6.cnf
+--drup` 经 `scripts/check_drup.py` 校验 `VERIFIED: 641 additions, 0 deletions`。
+本地 `moon check --deny-warn` 通过。
+
+证据：`_build/graph-evidence/N12/`（`full-after-deadline.json`、`candidate.patch`、
+`deadline-boundary.txt`、`determinism-after-deadline.json`、
+`model-checks-after-deadline.txt`、测试日志、`mdp-5s.json`/`mdp-60s.json`、
+`php-after-deadline.drup`）；`.graph/evidence/N12/diff.patch`、
+`.graph/evidence/N12/accept.log`。
