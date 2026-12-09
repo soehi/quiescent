@@ -40,17 +40,17 @@ jobs:
           moon version --all
           moon version --all | grep -q 'v1.0.0-rc1+3c0520448-dev'
 
-      # 关闭 RELEASE-1.0-AUDIT 的“POSIX 仅代码审查”缺口：在真实 Linux/macOS
-      # runner 上验证 setsid + RLIMIT_AS + killpg 的整树清理路径。
-      #   1) timeout + tree-kill 冒烟：Linux/macOS 都适用（不依赖 RLIMIT_AS）；
-      #   2) memory 硬限冒烟：仅 Linux（Darwin 不执行 RLIMIT_AS），分配子进程
-      #      在捕获 MemoryError 后先存活数秒再退出，使 137/memory 判定稳定；
-      #   3) 内置 --self-test 全量自检：Linux 硬门控全部用例
-      #      （timeout/memory/passthrough/tree-kill，缺一即失败）。memory 用例的
-      #      /proc VmPeak 采样竞态已在 run_with_limits.py 内根治（自检子进程在
-      #      MemoryError 后存活 ≥5s，且包装器先采样再 wait4 回收），不再依赖白名单；
-      #      macOS 因 Darwin 不支持 RLIMIT_AS 而在 memory 用例抛错，仅当精确的
-      #      darwin + preexec + memory 异常签名命中时才按已知平台限制放行（警告可见）。
+      # 关闭 RELEASE-1.0-AUDIT 阻塞项 6（“POSIX 仅代码审查”）：在真实 Linux/macOS
+      # runner 上执行 --self-test 与中断/硬限用例，无白名单、无 NOTE 放行。
+      #   1) timeout + tree-kill 冒烟：Linux/macOS 都执行（不依赖 RLIMIT_AS）；
+      #   2) memory 硬限冒烟：Linux 用 RLIMIT_AS；macOS 无 RLIMIT_AS，改由
+      #      run_with_limits.py 的 RSS 看门狗（ps -o rss= 轮询 + 越限 killpg）实施，
+      #      因此该冒烟在 Linux 与 macOS 都执行，分配子进程在捕获 MemoryError 后
+      #      先存活数秒再退出，使 137/memory 判定稳定；
+      #   3) 内置 --self-test 全量自检：Linux 与 macOS 都硬门控
+      #      timeout/memory/passthrough/tree-kill 四类用例（缺一即失败）。memory 用例的
+      #      /proc VmPeak 采样竞态已在 run_with_limits.py 内根治；Darwin 的 memory 用例
+      #      由 RSS 看门狗真实触发 memory/137，不再以“Darwin 不支持 RLIMIT_AS”白名单放行。
       - name: POSIX timeout + tree-kill smoke (setsid + killpg)
         if: runner.os != 'Windows'
         shell: bash
@@ -111,8 +111,8 @@ jobs:
           [ "$dead" -eq 1 ] || { echo "FAIL: grandchild $gc still alive after timeout" >&2; exit 1; }
           "$py" -I -B -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["status"]=="timeout", d; assert d["exit_code"]==124, d; print("tree-kill JSON ok; grandchild=%s dead" % sys.argv[2])' "$k_json" "$gc"
 
-      - name: POSIX memory hard-limit smoke (RLIMIT_AS, Linux)
-        if: runner.os == 'Linux'
+      - name: POSIX memory hard-limit smoke (RLIMIT_AS on Linux, RSS watchdog on macOS)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
@@ -135,8 +135,10 @@ jobs:
                       buf[i] = 1
                   chunks.append(buf)
           except MemoryError:
-              # 捕获 MemoryError 后先存活数秒再退出，让包装器能在进程存活期间读到
-              # /proc/<pid>/status 的 VmPeak（高水位），规避“快速退出”导致的采样竞态。
+              # Linux：捕获 MemoryError 后先存活数秒再退出，让包装器能在进程存活期间
+              # 读到 /proc/<pid>/status 的 VmPeak（高水位），规避“快速退出”采样竞态。
+              # macOS：无 RLIMIT_AS 时不抛 MemoryError，改由包装器 RSS 看门狗在越限时
+              # killpg（见 run_with_limits.py），本分支在 macOS 通常不触发。
               time.sleep(5)
               sys.exit(1)
           sys.exit(0)
@@ -150,7 +152,7 @@ jobs:
           [ "$m_rc" -eq 137 ] || { echo "FAIL: expected exit 137 from memory limit, got $m_rc" >&2; exit 1; }
           "$py" -I -B -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["status"]=="memory", d; assert d["exit_code"]==137, d; assert d["limits"]["max_rss_kb"]==65536, d; print("memory JSON ok peak_rss_kb=%s" % d["peak_rss_kb"])' "$m_json"
 
-      - name: POSIX process hard-limit self-test (setsid + RLIMIT_AS + killpg)
+      - name: POSIX process hard-limit self-test (setsid + RLIMIT_AS/RSS watchdog + killpg)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -173,7 +175,6 @@ jobs:
           cat _build/rwl-self-test.err || true
           cat > _build/rwl_selftest_check.py <<'PY'
           import json
-          import os
           import sys
 
           data = None
@@ -181,32 +182,20 @@ jobs:
               data = json.load(open("_build/rwl-self-test.json", encoding="utf-8"))
           except Exception:
               data = None
-          err = ""
-          if os.path.exists("_build/rwl-self-test.err"):
-              err = open(
-                  "_build/rwl-self-test.err",
-                  encoding="utf-8",
-                  errors="replace",
-              ).read()
 
           if data is None:
-              # Darwin/XNU 不执行 RLIMIT_AS：setrlimit 在 preexec 抛错，自检在 memory 用例中断、
-              # 不产出 JSON。这是已知平台限制；仅当异常签名精确匹配时才按“文档化限制”放行。
-              darwin_sig = ("Exception occurred in preexec_fn" in err) and ("memory" in err)
-              if sys.platform == "darwin" and darwin_sig:
-                  print("KNOWN LIMITATION: Darwin does not support RLIMIT_AS; the --max-rss-kb")
-                  print("memory hard limit is unavailable on macOS. timeout/tree-kill are")
-                  print("validated by the timeout+tree-kill smoke step; see docs/INTEGRATION.md.")
-                  sys.exit(0)
-              print("FAIL: --self-test produced no JSON and it is not the known Darwin RLIMIT_AS limitation")
+              # 无白名单、无 NOTE：自检必须产出 JSON。Darwin 的 memory 用例不再在 preexec
+              # 因 RLIMIT_AS 抛错（run_with_limits.py 在 macOS 改用 RSS 看门狗），故任何
+              # “没有 JSON”都按失败处理。
+              print("FAIL: --self-test produced no JSON (no whitelist/NOTE exemption)")
               sys.exit(1)
 
           cases = {c.get("name"): bool(c.get("ok")) for c in data.get("cases", [])}
           for name in sorted(cases):
               print("[%s] %s" % ("PASS" if cases[name] else "FAIL", name))
-          # Linux 全量硬门控：memory 用例的 /proc VmPeak 采样竞态已在 run_with_limits.py
-          # 内根治（自检子进程在 MemoryError 后存活 ≥5s），timeout/memory/passthrough/
-          # tree-kill 缺一即失败，不再有白名单或 NOTE 放行。
+          # Linux 与 macOS 全量硬门控：memory 用例的 /proc VmPeak 采样竞态已在
+          # run_with_limits.py 内根治（Linux），macOS 由 RSS 看门狗真实触发 memory/137。
+          # timeout/memory/passthrough/tree-kill 缺一即失败，不再有白名单或 NOTE 放行。
           required = ["timeout", "memory", "passthrough", "tree-kill"]
           missing = [n for n in required if cases.get(n) is not True]
           if missing:
@@ -245,7 +234,16 @@ jobs:
         run: moon test --target native
 
       - name: Test native in release mode
-        run: moon test --release --target native
+        shell: bash
+        run: |
+          # 审计阻塞项 3：stable rc1 的 native release 测试驱动在 Windows 以 0xC0000005
+          # 崩溃（最小触发面与本地复现见 _build/graph-evidence/N14/）。CI 固定同一提交的
+          # dev 构建修复该驱动，此处必须在三平台（含 windows-latest）真实退出 0。
+          set +e
+          moon test --release --target native
+          rc=$?
+          echo "moon test --release --target native EXIT=$rc"
+          exit $rc
 
       - name: Test wasm-gc in release mode
         run: moon test --target wasm-gc --release

@@ -7,14 +7,16 @@
 * Windows：Job Object。``ProcessMemoryLimit`` 实施内存硬上限，
   ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`` 保证包装器退出或作业句柄关闭时
   清理整棵树；墙钟到期用 ``TerminateJobObject``。
-* POSIX：``setsid`` + ``RLIMIT_AS`` + 超时后 ``killpg(SIGKILL)``；
-  正常退出后也会 ``killpg`` 清理进程组中残留的后代。
+* POSIX：``setsid`` + 超时后 ``killpg(SIGKILL)``；正常退出后也会
+  ``killpg`` 清理进程组中残留的后代。内存硬上限在 Linux 用 ``RLIMIT_AS``；
+  Darwin/XNU 不执行 ``RLIMIT_AS``，改用 ``ps -o rss=`` 轮询的 RSS 看门狗，
+  进程常驻集越限即 ``killpg``（与 Linux 等价的内存硬上限语义）。
 
 退出码契约：
 
 * ``124``  墙钟到期，整棵树被强制终止；
 * ``137``  内存限制触发（Windows 依据作业退出码/峰值内存，POSIX 依据
-  ``rusage``/``VmPeak`` 与退出码）；
+  ``rusage``/``VmPeak`` 与退出码；macOS 另取 RSS 看门狗实测峰值）；
 * 其他    子进程自己的退出码原样透传；
 * ``2``    包装器参数、环境或启动错误。
 
@@ -34,6 +36,7 @@ import tempfile
 import time
 
 IS_WINDOWS = os.name == "nt"
+IS_DARWIN = sys.platform == "darwin"
 
 USAGE = """\
 usage: run_with_limits.py [--timeout-ms N] [--max-rss-kb N] [--json]
@@ -377,11 +380,16 @@ if IS_WINDOWS:
 def _make_posix_preexec(max_rss_kb):
     def _preexec():
         os.setsid()
-        if max_rss_kb > 0:
+        if max_rss_kb > 0 and not IS_DARWIN:
             import resource
 
             limit = max_rss_kb * 1024
             resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        # Darwin/XNU 不执行 RLIMIT_AS：在此处调用 setrlimit 会在 preexec_fn 内
+        # 抛错（subprocess.SubprocessError: Exception occurred in preexec_fn），
+        # 并让整棵进程树在启动前就崩溃。macOS 的内存硬上限改由 _posix_wait 中
+        # 的 RSS 看门狗（ps -o rss=）实时采样并在越限时 killpg 实施，见下。
+        # 其它 POSIX（Linux）仍用 RLIMIT_AS，行为不变。
 
     return _preexec
 
@@ -396,6 +404,31 @@ def _proc_vm_peak_kb(pid):
     except OSError:
         return None
     return None
+
+
+def _proc_rss_kb(pid):
+    """Darwin 下用 ``ps -o rss=`` 读取进程当前常驻集（KiB）。
+
+    仅 Darwin 使用：XNU 不执行 RLIMIT_AS，故 macOS 的内存硬上限需要外部看门狗
+    轮询实际 RSS，越限即 killpg。非 Darwin 返回 None（Linux 由 RLIMIT_AS + /proc
+    VmPeak 处理）。
+    """
+    if not IS_DARWIN:
+        return None
+    try:
+        out = subprocess.check_output(
+            ["ps", "-o", "rss=", "-p", str(pid)],
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    text = out.decode("ascii", "ignore").strip()
+    if not text:
+        return None
+    try:
+        return int(text.split()[0])
+    except (ValueError, IndexError):
+        return None
 
 
 def _rusage_peak_kb(usage):
@@ -421,10 +454,14 @@ def _posix_wait(proc, timeout_ms, max_rss_kb):
         time.monotonic() + timeout_ms / 1000.0 if timeout_ms > 0 else None
     )
     vm_peak_kb = None
+    # Darwin 没有可执行的 RLIMIT_AS：用 RSS 看门狗轮询 ps 实测常驻集，越限即
+    # killpg，从而给出与 Linux RLIMIT_AS 等价的“内存硬上限 + 整树清理”语义。
+    rss_watchdog = max_rss_kb > 0 and IS_DARWIN
+    rss_peak_kb = None
 
     if timeout_ms <= 0 and max_rss_kb <= 0:
         wpid, status, usage = os.wait4(pid, 0)
-        return status, usage, False, vm_peak_kb
+        return status, usage, False, vm_peak_kb, rss_peak_kb
 
     while True:
         # 先采样再回收：wait4(WNOHANG) 一旦返回 pid，/proc/<pid>/status 就随
@@ -435,16 +472,29 @@ def _posix_wait(proc, timeout_ms, max_rss_kb):
             vm = _proc_vm_peak_kb(pid)
             if vm:
                 vm_peak_kb = vm if vm_peak_kb is None else max(vm_peak_kb, vm)
+            if rss_watchdog:
+                rss = _proc_rss_kb(pid)
+                if rss is not None:
+                    rss_peak_kb = (
+                        rss if rss_peak_kb is None else max(rss_peak_kb, rss)
+                    )
+                    if rss >= max_rss_kb:
+                        try:
+                            os.killpg(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        wpid, status, usage = os.wait4(pid, 0)
+                        return status, usage, False, vm_peak_kb, rss_peak_kb
         wpid, status, usage = os.wait4(pid, os.WNOHANG)
         if wpid == pid:
-            return status, usage, False, vm_peak_kb
+            return status, usage, False, vm_peak_kb, rss_peak_kb
         if deadline is not None and time.monotonic() >= deadline:
             try:
                 os.killpg(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             wpid, status, usage = os.wait4(pid, 0)
-            return status, usage, True, vm_peak_kb
+            return status, usage, True, vm_peak_kb, rss_peak_kb
         time.sleep(0.01)
 
 
@@ -474,11 +524,11 @@ def _run_posix(command, timeout_ms, max_rss_kb, stdout, stderr):
             stderr=stderr,
             preexec_fn=preexec,
         )
-    except OSError as exc:
+    except (OSError, subprocess.SubprocessError) as exc:
         raise WrapperError("failed to start command: %s" % exc)
 
     try:
-        status, usage, timed_out, vm_peak_kb = _posix_wait(
+        status, usage, timed_out, vm_peak_kb, rss_peak_kb = _posix_wait(
             proc, timeout_ms, max_rss_kb
         )
     except BaseException:
@@ -502,6 +552,11 @@ def _run_posix(command, timeout_ms, max_rss_kb, stdout, stderr):
     # 已经由 wait4 回收；设置 returncode 防止 Popen 析构时再次 waitpid。
     proc.returncode = rc
     peak_rss_kb = _rusage_peak_kb(usage)
+    # Darwin 的 RSS 看门狗可能与 wait4 回收竞态，取实测峰值与 rusage 峰值较大者。
+    if rss_peak_kb is not None:
+        peak_rss_kb = (
+            rss_peak_kb if peak_rss_kb is None else max(peak_rss_kb, rss_peak_kb)
+        )
     wall_ms = int(round((time.monotonic() - started) * 1000))
     result_status, exit_code = _classify_posix(
         rc, peak_rss_kb, vm_peak_kb, max_rss_kb, timed_out
