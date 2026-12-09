@@ -854,7 +854,7 @@
       "id": "PERF-09",
       "title": "工业性能差距收敛",
       "type": "task",
-      "status": "doing",
+      "status": "review",
       "goal": "以 119 全量报告为基线，收敛与成熟求解器的 solved 数与 PAR-2 差距",
       "contract": "1. 目标为追平 MiniSat22：在 119 固定集（budget=100000、timeout=5s）上 solved ≥27、PAR-2 ≤928.98s，已解实例不得回退；该门槛由 ADOPT-05 于 2026-12-06 决策，不因中间里程碑下调。\n2. N5 扁平 Int32 子句存储已达 24/119、PAR-2≈958.5s，作为当前基线；剩余差距为 countbitssrl016、queen8-8-9、mdp-28-14-sat。\n3. 每次候选必须实际运行 119 全量并留存 JSON、compare 与测试/证书/确定性日志；未达门槛或无收益则回退并记录 no-change。\n4. 不改写基线、计时口径或历史报告。",
       "files": [],
@@ -871,7 +871,7 @@
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/PERF-09/full-accept.json --markdown _build/graph-evidence/PERF-09/full-accept.md; rc=$?; test $rc -le 1",
       "commit": "",
-      "note": "返工补证：执行·PERF-09-ev（sonnet）生成 compare-accept-vs-n5/n13、determinism-and-tests（--runs 3 覆盖 33 解）、certificate（4 UNSAT DRUP + check_drup），只写 _build/graph-evidence/PERF-09/ 与 .graph/evidence/PERF-09/。"
+      "note": "复核·PERF-09-r2（opus）审核中：只验契约 3/D 三类补证真实性（compare、runs=3 确定性+三目标测试、4/4 证书独立校验）。"
     },
     {
       "id": "PERF-10",
