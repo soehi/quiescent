@@ -2,6 +2,35 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.2] - 2026-12-09
+
+`0.9.2` 把 0.9.1 之后已合入 main 的求解性能工作发布给用户。公开 API 与 API 基线不变（157 行、57 个符号），默认参数不变；变化集中在内部存储、传播热路径、学习库策略与可选预解。
+
+### 性能
+
+- **扁平 Int32 子句存储**：内部 `Array[Clause]` 改为 `ClauseStore`，文字连续存放于 `literals`，以 `offsets`/`lengths` 定位；传播不再经过 `Clause`/`Literal` 对象层。固定预算 7 例 A/B 冲突数逐值一致、墙钟中位数改善 68.47%；119 实例 solved 22→24（新增 `AProVE09-05`、`AProVE09-07`，无退化），PAR-2 980.13→958.44s。
+- **学习库分族策略 + blocker 内联**：按原始子句数分流学习库裁剪策略，watch 表项带 blocker code，blk 为真时跳过子句读取；精简线性选择与更密的截止检查。119 solved 24→26（新增 `countbitssrl016`、`queen8-8-9`，无退化）。
+- **确定性局部搜索预解（默认启用）**：`solve_without_proof` 在 `budget > 0` 时先用固定 LCG、200 万翻转预算的 WalkSAT 类预解，仅对 `max_var <= 1024`、原始子句 `<= 20000` 的公式启用；命中后由 `local_model_satisfies` 对原始子句逐条校验，失败即落回 CDCL。预解受同一 deadline 约束（入口一次、每 4096 次翻转一次），不计入冲突预算。119 solved 26→33（新增 7 例 320 变量随机 3-SAT，无退化、`timeout=0`），PAR-2 948.46→873.99s。
+- **不采纳的候选**：专用二元 BCP、文字频次相位初始化、二元蕴含学习子句最小化、mdp 根层失败文字探测、递归子句最小化与动态 LBD 均按契约回退，证据与 no-change 结论保留在 `docs/BENCHMARKS.md` 第 21、23、24、25 节。
+
+### 验证与运维
+
+- POSIX 进程硬限制进入 CI：Ubuntu 与 macOS runner 上执行 `run_with_limits.py` 的 timeout + tree-kill、Linux RLIMIT_AS 内存硬限与 `--self-test`，Linux 全量硬门控（timeout/memory/passthrough/tree-kill），macOS 仅按文档化的 Darwin 无 RLIMIT_AS 限制放行。
+- 119 实例固定集在 `budget=100000`、`timeout=5s` 下 solved **33/119**（29 SAT / 4 UNSAT）、PAR-2 **873.99s**、`lost=0`、`timeout=0`；数据与命令见 `docs/RELEASE-1.0-AUDIT.md` 的 C15。
+- 三目标测试 native 160、wasm-gc release 158、js 158 通过；`check_drup.py`、`drat-trim` 证书矩阵与 `check_determinism.py --runs 3` 通过。
+
+### 兼容性
+
+- 公开 API 不变：`docs/api-baseline.txt` 仍为 157 行、57 个符号；未新增、删除或修改公开签名。
+- 默认行为变化仅限求解结果更快、在 5 秒口径下多解出实例；同一工具链、输入与预算下仍确定性一致，`--drup` 证书仍由独立检查器验证。
+- `0.9.2` 与 `0.9.1` 可直接替换安装；回退可用 `soehi/quiescent@0.9.1`。
+
+### 已知限制
+
+- OPS-05：`moonc v1.0.0-rc1+3c0520448` 的 `Array[String].join` 在 native release 下崩溃，`moon test --release --target native` 在 Windows 以 `0xC0000005` 退出；属编译器外部阻塞，release CLI 不受影响。
+- `mdp-28-14-sat` 仍未解：5s 口径在 68–79k 冲突处截止，60s 口径 100k 预算耗尽；作为能力开放项追踪，不影响 1.0 数值门槛。
+- 1.0.0 仍未发布：等待 MoonBit 1.0 正式版、mooncakes `major > 0` 通道与 OPS-05 修复。
+
 ## [0.9.1] - 2026-12-05
 
 `0.9.1` 是修复 `0.9.0` 发布产物自报版本错误的补丁发布。`0.9.0` 已发布到 mooncakes 且**不可覆盖**（注册表不允许同版本重发），因此只能以新版本号修正，不改写 `0.9.0` 的历史条目与日期。

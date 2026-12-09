@@ -16,6 +16,17 @@
 
 ## 1. 当前状态
 
+### v0.9.2 状态（2026-12-09）
+
+- 2026-12-09 发布 `0.9.2`，把 0.9.1 之后的求解性能工作交给用户：扁平 Int32 子句存储、学习库分族策略 + blocker 内联、确定性局部搜索预解。
+- 公开 API 不变：`docs/api-baseline.txt` 仍为 157 行、57 个符号；默认参数不变，`--drup` 证书语义不变。
+- 119 固定集在 `budget=100000`、`timeout=5s` 下 solved **33/119**（29 SAT / 4 UNSAT）、PAR-2 **873.99s**、`lost=0`、`timeout=0`，1.0 数值门槛已满足。
+- 三目标测试 native 160、wasm-gc release 158、js 158 通过；POSIX 进程硬限制已在 Ubuntu/macOS CI 实测（timeout + tree-kill、Linux RLIMIT_AS、`--self-test`）。
+- 1.0 仍不发布：剩余阻塞为 MoonBit 1.0 正式版、mooncakes `major > 0` 通道、OPS-05 Windows release 测试驱动崩溃，见 [RELEASE-1.0-AUDIT.md](RELEASE-1.0-AUDIT.md) 第 7 节。
+- `mdp-28-14-sat` 仍未解，作为 N13 能力开放项追踪，不影响数值门槛。
+
+以下 `0.9.1` 条目为历史发布记录，保留用于对照：
+
 ### v0.9.1 状态（2026-12-05）
 
 - 2026-12-05 发布 `0.9.1` 补丁版，修复 `0.9.0` 发布产物 `--version` 自报 `quiescent 0.9.0-rc1` 的缺陷；`0.9.0` 已发布且不可覆盖，因此以新版本号修正，不改写 `0.9.0` 记录。

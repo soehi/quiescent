@@ -10,7 +10,7 @@ pub enum Command {
 /// `cmd/main/main_test.mbt` 读取 `moon.mod` 并断言两者逐字相同，因此 release
 /// 构建（`release.yml` 冒烟 `dist/quiescent --version`）不会自报与 `moon.mod`
 /// 不一致的版本（0.9.0 曾自报 `0.9.0-rc1`）。
-pub const QUIESCENT_VERSION : String = "0.9.1"
+pub const QUIESCENT_VERSION : String = "0.9.2"
 
 ///|
 pub fn version_line() -> String {

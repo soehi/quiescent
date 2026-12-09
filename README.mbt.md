@@ -54,7 +54,7 @@ quiescent/
 ├── README.mbt.md         # moonbitlang.io 包页面简介（本文件）
 ├── CHANGELOG.md          # 版本变更
 ├── NOTICE.md             # 归属与许可证说明
-├── moon.mod              # soehi/quiescent 0.9.1，source = .
+├── moon.mod              # soehi/quiescent 0.9.2，source = .
 └── LICENSE               # Apache-2.0
 ```
 
@@ -104,10 +104,10 @@ CLI 位于 `cmd/main`，使用 `moon run cmd/main -- <参数>` 运行。把库�
 
 ### 作为依赖安装
 
-从 mooncakes 安装发布版本 `0.9.1`：
+从 mooncakes 安装发布版本 `0.9.2`：
 
 ```bash
-moon add soehi/quiescent@0.9.1
+moon add soehi/quiescent@0.9.2
 ```
 
 ## 快速开始
@@ -358,7 +358,7 @@ git diff --exit-code
 
 ## 发布说明
 
-当前版本为 `0.9.1`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。已知限制见 [README 的已知限制](README.md#已知限制091) 与 [CHANGELOG](CHANGELOG.md)。
+当前版本为 `0.9.2`，模块名 `soehi/quiescent`，库包路径 `soehi/quiescent/src`，许可证 `Apache-2.0`。已知限制见 [README 的已知限制](README.md#已知限制091) 与 [CHANGELOG](CHANGELOG.md)。
 
 发布流程：
 

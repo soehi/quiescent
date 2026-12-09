@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/soehi/quiescent/actions/workflows/ci.yml/badge.svg)](https://github.com/soehi/quiescent/actions/workflows/ci.yml) [![Mooncakes](https://img.shields.io/badge/mooncakes-soehi%2Fquiescent-2563eb)](https://mooncakes.io/docs/soehi/quiescent)
 
-**MoonBit 实现的确定性 CDCL SAT 求解器**，`moonc >= v1.0.0-rc1（CI 安装 latest）`，Apache-2.0，当前版本 `0.9.1`。
+**MoonBit 实现的确定性 CDCL SAT 求解器**，`moonc >= v1.0.0-rc1（CI 安装 latest）`，Apache-2.0，当前版本 `0.9.2`。
 
 - 核心：watched-literal 传播、first-UIP 冲突分析、递归子句最小化、VSIDS 二叉最大堆、LBD 学习库精简、Luby + LBD 窗口重启、结构化学习子句轨迹。
 - 输入输出：DIMACS CNF 解析与序列化，带行列/字节偏移诊断。
@@ -18,10 +18,10 @@
 
 ## 安装
 
-从 mooncakes 安装 0.9.1：
+从 mooncakes 安装 0.9.2：
 
 ```bash
-moon add soehi/quiescent@0.9.1
+moon add soehi/quiescent@0.9.2
 ```
 
 在消费包的 `moon.pkg` 中加入 `import { "soehi/quiescent/src" }`，然后最小用法如下：
@@ -67,12 +67,12 @@ quiescent 是教学与研究工具，**不是商业或工业 SAT 求解器，也
 
 性能实验应固定 MoonBit 版本、构建目标、release/debug 模式、输入文件与冲突预算，并记录 `Statistics` 和运行环境。
 
-## 已知限制（0.9.1）
+## 已知限制（0.9.2）
 
 - **OPS-05 编译器崩溃**：`moonc v1.0.0-rc1+3c0520448` 的 core `Array[String][:].join` 在 native release 下遇到单元素数组会崩溃，`moon test --release --target native` 的测试驱动以 `0xC0000005` 退出。属编译器/标准库外部阻塞，release CLI 与可执行程序不受影响。
-- **PERF-05 / PERF-06 已纳入**本版本（分别为搜索期 proof-safe inprocessing 与学习库硬上限）；**PERF-07 的大实例吞吐优化为 no-change**；PERF-09 只合入 watch 表直接索引，119 实例 solved 仍为 22/119，不声明求解能力提升。
+- **PERF-05 / PERF-06 已纳入**本版本（分别为搜索期 proof-safe inprocessing 与学习库硬上限）；**PERF-07 的大实例吞吐优化为 no-change**；0.9.2 合入扁平子句存储、学习库分族与确定性局部搜索预解后，119 固定集 solved 为 33/119（29 SAT / 4 UNSAT）、PAR-2 873.99s、`lost=0`、`timeout=0`；数字与命令见 [1.0 审计](docs/RELEASE-1.0-AUDIT.md)，MiniSat22 的历史参照为 27/119。
 - **搜索期 inprocessing 不降低冲突**：`--inprocessing` 只删除永久满足或重言的学习子句，实测不改变 UNKNOWN 判定。
-- **1.0.0 未发布**：等待 MoonBit 1.0 正式版与 OPS-05 修复。`1.0.0-rc1` 曾被 mooncakes 的 `major > 0` 平台闸门以 403 拒绝，故 1.0 之前的最后一个版本为 `0.9.1`。
+- **1.0.0 未发布**：等待 MoonBit 1.0 正式版与 OPS-05 修复。`1.0.0-rc1` 曾被 mooncakes 的 `major > 0` 平台闸门以 403 拒绝，故 1.0 之前的最后一个版本为 `0.9.2`。
 
 ## 版本与 API 兼容政策（SemVer）
 
@@ -81,7 +81,7 @@ quiescent 是教学与研究工具，**不是商业或工业 SAT 求解器，也
 - **1.x 兼容承诺**：不删除公开符号，不修改公开签名，不改变既有语义。结论、模型可复核性、统计语义与错误分类属于公开契约。
 - **弃用**：公开符号标记弃用后至少保留一个 minor 周期，并在文档与 [CHANGELOG.md](CHANGELOG.md) 中给出替代入口；只有新的 major 版本才允许移除。
 - **版本号**：新增 API 为 minor，向后兼容的修复、文档与性能改进为 patch；破坏性变更只能出现在新的 major（0.x 阶段为新的 minor）。
-- **0.x 阶段**：允许破坏性变更，但每次破坏性变更必须写入 [CHANGELOG.md](CHANGELOG.md) 对应版本条目，并同步更新 API 基线。当前版本 `0.9.1`。
+- **0.x 阶段**：允许破坏性变更，但每次破坏性变更必须写入 [CHANGELOG.md](CHANGELOG.md) 对应版本条目，并同步更新 API 基线。当前版本 `0.9.2`。
 - **CI 门禁**：CI 执行 `moon info && python -I -B scripts/check_api.py --check`；当前公开面与基线出现新增、删除或签名变化时构建失败。
 
 本地校验与维护命令：
