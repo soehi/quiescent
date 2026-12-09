@@ -1229,3 +1229,82 @@ mdp-28-14-sat、170055892、queen8-8-9 均 `ok=true`；`examples/bench/php_7_6.c
 `model-checks-after-deadline.txt`、测试日志、`mdp-5s.json`/`mdp-60s.json`、
 `php-after-deadline.drup`）；`.graph/evidence/N12/diff.patch`、
 `.graph/evidence/N12/accept.log`。
+
+## 27. N13 mdp-28-14-sat 结构证据（no-change）
+
+日期：2026-12-09。实验分支 `task/N13`（基线 `6bf9945`）。本节点只做结构证据与搜索
+空间测量，**未改动 `src/`**。按契约第 6 条「未达门槛整体回退并写 no-change」与第 3 条
+「并在 1 个实例上证明该结构确实压缩了搜索空间，再推广」，在拿不出可复现的搜索空间压缩时整体保持基线，写
+no-change。证据目录 `_build/graph-evidence/N13/`（实际清单见本节末）。
+
+**结构量化**（`analyze_mdp.py`→`structure.json`）：792 变量 / 4386 子句；子句长度
+1:1、2:446、3:1171、4:2768，二元占比 10.17%；变量频次 min5/p10 7/p50 12/p90 16/max272，
+变量 1..28 出现 184–272 次（高扇出，非低度）；精确出现签名等价类 0、互补类 0；
+变量图 1 个连通分量、割点（桥梁变量）0。
+
+**XOR/GF(2) 结构**：373 个完整 XOR 组（k=4 共 346 组 8 子句、k=3 共 27 组 4 子句），
+共 2876 子句 = 65.57%，覆盖 401 变量；GF(2) 秩 373 一致，自由变量 = 28 且恰为变量 1..28，
+pivot 29..401 均为 28 输入的仿射函数（3–22 项）。
+
+**门层分解**（`compile_circuit.py`、`coverage_check.py`）：402..791 的 390 变量均唯一
+解码为 2/3 输入布尔函数（2 输入 55、3 输入 335，forward deps=0）；`792 = 791 ∧ (¬84 ∨ 743)`
+带单元 `[792]`；1510 条非 XOR 子句全部由门定义 + 792 覆盖，残余 0——公式等价于纯功能性
+28 输入电路。CaDiCaL 模型逐变量比对：390 门、373 pivot 均 0 失配。
+
+**搜索空间测量**：固定已知模型 28 输入 + 单位传播得全 792 赋值、unsatisfied=0；该模型
+28 个单点翻转、378 个双点翻转全部 UNSAT。随机 28 位输入 2,000,000 个采样 0 命中
+（95% 上界约 1.5e-6，`mdp_fast.exe`）；对编译电路做 2^28 精确枚举（`exact_enum.c`/
+`exact_enum.exe`，`exact_enum.log`）得 3 解，密度 3/2^28≈1.12e-8，3 个输入补上单元
+强制的 792=1 后对原始 CNF 逐条校验均 0 未满足。28 输入 DFS+单位传播升/降序分别为
+640,147/320,065 与 577,903/288,945 节点/冲突、110s 未找到（`dfs_probe.py`）——单次
+运行，受 110s 墙钟与机器负载影响，精确数不可复现，同机重跑落在同一量级（数十万节点），精确数随负载变化，
+故只作量级参考。XOR-Gauss+子句传播 DPLL（无学习）7,825 节点/3,903 冲突、100s 未解出
+（`gauss_probe.py`）——单次运行，同受 100s 墙钟与负载影响，精确数不可复现，同机重跑
+落在同一量级（数千节点）。零空间保持局部搜索（`xor_probe.py`，固定 LCG 种子，500k 步上限，
+`xor_probe_rerun.log`）在 470k 步仍有 7 条未满足、480k 步 43 条、500k 步终态 36 条，
+全程最好 1 条未满足，未解出。可证明结构等价类 38 类 / 61 冗余变量，合并后求解不降
+（原公式 17.6s；合并公式该次未跑完、未落盘具体超时值（`merge_test2.log` 只有原公式 17.64s），`merge_test2.py`/`merge_test2.log`）。
+
+**对照求解器**：CaDiCaL153 18.04s、cadical195 18.62s、CryptoMiniSat 5.18.1（XOR
+推理）1.57s；Glucose3 >60s、mergesat3 >40s（这两个 probe 只留下启动行/空日志，结论
+来自当次交互运行，未落盘结果）。**在 5s/100k 预算内，唯一能把搜索压进预算的是 XOR
+推理与 CDCL 学习的结合**；纯 CDCL（CaDiCaL 18s）也能解出，但超出本项预算。将其
+做成 `src/local_search.mbt`/`src/types.mbt` 内的有界确定性预解等价于重写一个
+XOR-CDCL 引擎（Gauss+无学习 DPLL 实测 100s 未解），超出本节点允许改动面且预解先于
+CDCL 会波及其余 118 例。
+
+**本内核基线**（`mdp-baseline-100k-5s.json`/`mdp-baseline-100k-60s.json`）：
+`budget=100000,timeout=5s` → unknown、conflicts=81,345；`timeout=60s` → unknown、
+conflicts=100,001（预算耗尽）、PAR-2=120s。未改代码，119 solved 保持 33、lost=0、
+timeout=0，无回归。
+
+**本轮无回归复跑与验收断言**：本节点未改 `src/`（`git diff 6bf9945..HEAD -- src/` 为
+空）。119 验收断言（契约第 5 条采纳门槛 `solved>=34`、`lost=0`、`timeout==0`）属于
+采纳路径；按第 6 条未达门槛即整体回退并写 no-change，该断言在 no-change 路径下预期
+失败。本轮仍在主仓全量复跑 119（`budget=100000,timeout=5s`）：solved=33、lost=0、
+timeout=0、PAR-2=876.18s（基线 873.99s，差异来自机器负载），计数与基线一致
+（`full.json`/`full.log`）；对同一 `full.json` 执行该断言以退出码 1 失败
+（`accept-assert.log`；Windows GBK 默认编码下先报 `UnicodeDecodeError`，加
+`encoding='utf-8'` 后为 `AssertionError: solved=33 < 34`，两次退出码均为 1）。
+结论：no-change。
+
+**证据目录实际内容**（`_build/graph-evidence/N13/`）：
+
+- 脚本/源码：`analyze_mdp.py`、`xor_probe.py`、`circuit_probe.py`、`compile_circuit.py`、
+  `circuit_decode.py`、`coverage_check.py`、`decompose_probe.py`、`debug_decode.py`、
+  `full_decode.py`、`dfs_probe.py`、`gauss_probe.py`、`merge_test.py`、`merge_test2.py`、
+  `prop_probe.py`、`structural_hash.py`、`cone.py`、`mdp_fast.c`、`mdp_sig.c`、
+  `mdp_sig2.c`、`exact_enum.c`。
+- 编译产物：`mdp_fast.exe`、`mdp_sig.exe`、`mdp_sig2.exe`、`exact_enum.exe`。
+- 数据：`structure.json`、`struct_classes.json`、`decompose.json`、`full_decode.json`、
+  `circuit.txt`、`mdp-baseline-100k-5s.json`/`.log`/`.md`、`mdp-baseline-100k-60s.json`/
+  `.log`/`.md`、`flip-budget-probe.md`、`evidence-summary.txt`、`xor_probe_rerun.json`。
+- 日志：`circuit_probe.log`、`compile.log`、`crypto.log`（CryptoMiniSat 1.57s）、
+  `decompose.log`、`dfs_probe.log`、`full_decode.log`、`full_decode2.log`、`gauss_probe.log`、
+  `gauss_probe2.log`、`merge_test.log`、`merge_test2.log`、`neighbor_probe.log`、`sigs.log`、
+  `sig2.log`、`var_defs.log`、`probe_cadical.log`、`probe_cadical195.log`、
+  `probe_crypto.log`（pysat 无 cryptosat 的报错）、`probe_fixed.log`、`exact_enum.log`、
+  `xor_probe_rerun.log`、`full.json`/`full.log`、`accept-assert.log`。
+- 空日志/仅启动行：`decode.log`、`probe_mergesat3.log`、`probe_kissat404.log` 为 0 字节；
+  `probe_glucose.log` 仅 `vars 792 clauses 4386` 与 `bootstrapped 0.00` 两行，无结果。
+  外部求解器 probe 未保留对应脚本，只有上列日志。
