@@ -1439,7 +1439,7 @@
       "id": "N13",
       "title": "关闭 mdp-28-14-sat（结构证据优先）",
       "type": "task",
-      "status": "review",
+      "status": "done",
       "goal": "关闭 mdp-28-14-sat：需先给出可复现的结构证据（低度变量/等价类/对称性），再在 100k 预算/5s 内验证；不得靠放大翻转或预算。",
       "contract": "1. 基线 main 6bf9945：119 solved=33（29 SAT / 4 UNSAT）、PAR-2 873.99s、lost=0、timeout=0；1.0 数值门槛已满足。mdp-28-14-sat 仍未解（5s 68–79k 冲突后 deadline 截止，60s 100k 预算耗尽）。\n2. 只做确定性改动，不得引入随机性，不得放宽 budget/timeout；改动范围限于 src/local_search.mbt、src/types.mbt。\n3. 先给出可复现的结构证据再动手：mdp 的 1..28 号变量任意单点/双点固定 + 单位传播均冲突（已记录）；必须先找到「可被预解或 CDCL 利用」的结构（例如低度变量的消解、等价类、对称性），并在 1 个实例上证明该结构确实压缩了搜索空间，再推广。\n4. 每个候选在 mdp-28-14-sat 上以 budget=100000、timeout=60s 记录 result/conflicts；再跑 5 例差距集与 119 全量，出现已解退化立即回退。\n5. 采纳门槛：119 solved>=34、lost=0、timeout=0；native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过。\n6. 未达门槛整体回退并写 no-change；达成更新 docs/BENCHMARKS.md 并保留证据。",
       "files": [
@@ -1455,8 +1455,8 @@
         "N12"
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N13/full.json && python -I -B -c \"import json; d=json.load(open('_build/graph-evidence/N13/full.json')); s=d['summary']['by_timeout']['5']; assert s.get('solved',0) >= 34 and s.get('timeout',0) == 0\"",
-      "commit": "",
-      "note": "复核·N13-r3（opus）审核中：逐条核 5 处无日志数字修正与契约引文，确认无新增失实。",
+      "commit": "719db07",
+      "note": "复核·N13-r3（opus）通过：5 处无日志精确数（697,721/655,970、8,331/4,156、90s、16.99）全部清除，第 3 条引文改契约原文逐字子串；改动面仅 docs/BENCHMARKS.md，src 与 6bf9945 逐字节一致；119 复跑 solved=33、lost=0、timeout=0、PAR-2 876.18s；2^28 精确枚举 3 解并逐条 CNF 校验 0 未满足；证据 N13/（full.json、exact_enum.log、xor_probe_rerun.log、structure.json、diff.patch、accept.log、accept-assert.log）。执行·N13-r2/r3（sonnet）、复核·N13/opusr2/r3（opus）。",
       "parent": "PERF-09"
     },
     {
