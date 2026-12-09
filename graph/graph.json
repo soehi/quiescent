@@ -1437,23 +1437,52 @@
     },
     {
       "id": "N13",
-      "title": "mdp-28-14-sat 能力开放项",
+      "title": "关闭 mdp-28-14-sat（结构证据优先）",
       "type": "task",
-      "status": "align",
-      "goal": "关闭 mdp-28-14-sat：需在 100k 冲突预算/5s 内解出。已证伪方向：CDCL 搜索族（N8）、预处理/VE/根层探测（N10）、学习质量（N11）、局部搜索预解（N12 的 50M 翻转仍差 1 条子句）。",
-      "contract": "",
-      "files": [],
+      "status": "doing",
+      "goal": "关闭 mdp-28-14-sat：需先给出可复现的结构证据（低度变量/等价类/对称性），再在 100k 预算/5s 内验证；不得靠放大翻转或预算。",
+      "contract": "1. 基线 main 6bf9945：119 solved=33（29 SAT / 4 UNSAT）、PAR-2 873.99s、lost=0、timeout=0；1.0 数值门槛已满足。mdp-28-14-sat 仍未解（5s 68–79k 冲突后 deadline 截止，60s 100k 预算耗尽）。\n2. 只做确定性改动，不得引入随机性，不得放宽 budget/timeout；改动范围限于 src/local_search.mbt、src/types.mbt。\n3. 先给出可复现的结构证据再动手：mdp 的 1..28 号变量任意单点/双点固定 + 单位传播均冲突（已记录）；必须先找到「可被预解或 CDCL 利用」的结构（例如低度变量的消解、等价类、对称性），并在 1 个实例上证明该结构确实压缩了搜索空间，再推广。\n4. 每个候选在 mdp-28-14-sat 上以 budget=100000、timeout=60s 记录 result/conflicts；再跑 5 例差距集与 119 全量，出现已解退化立即回退。\n5. 采纳门槛：119 solved>=34、lost=0、timeout=0；native/wasm-gc/js 测试、DRUP/check_drup 与确定性检查通过。\n6. 未达门槛整体回退并写 no-change；达成更新 docs/BENCHMARKS.md 并保留证据。",
+      "files": [
+        "src/local_search.mbt",
+        "src/types.mbt",
+        "docs/BENCHMARKS.md"
+      ],
       "readonly": [
         "docs/BENCHMARKS.md",
-        "docs/RELEASE-1.0-AUDIT.md"
+        "docs/RELEASE-1.0-AUDIT.md",
+        "_build/graph-evidence/N12/full.json"
       ],
       "deps": [
         "N12"
       ],
-      "accept": "",
+      "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N13/full.json && python -I -B -c \"import json; d=json.load(open('_build/graph-evidence/N13/full.json')); s=d['summary']['by_timeout']['5']; assert s.get('solved',0) >= 34 and s.get('timeout',0) == 0\"",
       "commit": "",
-      "note": "N12 结构探测：固定 1..28 号变量后单位传播可得完整满足赋值，但 1,000,000 个随机 28 位输入全部冲突；probSAT/Novelty/tabu/SAPS 最多 50M 翻转停在 1 条未满足子句；CDCL 150s 仍需 >1,187,073 冲突。下一步须走结构性重编码或该族专用的搜索核心。",
+      "note": "派发执行·N13（sonnet），分支 task/N13；结构证据优先，先证明再动手。",
       "parent": "PERF-09"
+    },
+    {
+      "id": "N14",
+      "title": "解除 1.0 平台阻塞（Windows release 崩溃 / POSIX 实测）",
+      "type": "task",
+      "status": "doing",
+      "goal": "把审计阻塞项 3 与 6 真正关闭：Windows native release 测试退出 0（或给出不可绕开的证据并如实保留），Linux/macOS 的硬限与中断用例在 CI 真实执行且通过。",
+      "contract": "1. 基线 main 6bf9945（含 N12）。审计阻塞项 3（Windows native release 测试 0xC0000005）与 6（POSIX 未实测）仍为未解除。\n2. 只改 .github/workflows/ci.yml、scripts/run_with_limits.py 与 docs/RELEASE-1.0-AUDIT.md；不改源码语义、不改公开 API、不放宽 1.0 门槛文字。\n3. 对 0xC0000005：先定位最小触发面（哪个测试文件/哪个 API），判断是测试驱动还是库代码；可绕开（拆分 main 包 blackbox 测试入口、按用例隔离进程）就绕开并在 CI 记录证据；不可绕开就如实写未解除并附证据。\n4. 对 POSIX：在 CI 的 Linux/macOS 真实运行 scripts/run_with_limits.py --self-test 与中断用例，移除白名单/NOTE；失败就修脚本。\n5. 验收：Windows job 的 moon test --release --target native 退出 0（或记录不可绕开的证据）；Linux/macOS 硬限步骤真实执行并通过；CI 运行链接入审计。\n6. 完成时更新 docs/RELEASE-1.0-AUDIT.md 阻塞项 3/6 的状态与证据；不得跳过步骤或放宽门槛。",
+      "files": [
+        ".github/workflows/ci.yml",
+        "scripts/run_with_limits.py",
+        "docs/RELEASE-1.0-AUDIT.md"
+      ],
+      "readonly": [
+        "docs/BENCHMARKS.md",
+        "src/"
+      ],
+      "deps": [
+        "N12"
+      ],
+      "accept": "python -I -B scripts/check_release_workflow.py && python -I -B -c \"import pathlib;s=pathlib.Path('.github/workflows/ci.yml').read_text(encoding='utf-8');assert 'run_with_limits.py --self-test' in s;print('ci ok')\"",
+      "commit": "",
+      "note": "派发执行·N14（sonnet），分支 task/N14；只动 CI/硬限脚本/审计文档，与 N13 文件不重叠。",
+      "parent": "G-ADOPT"
     }
   ]
 }
