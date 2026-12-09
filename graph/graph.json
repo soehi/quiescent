@@ -1518,7 +1518,7 @@
       "id": "N15",
       "title": "刷新 119 工业基准报告至 0.9.2（33/119）",
       "type": "task",
-      "status": "doing",
+      "status": "review",
       "goal": "在 docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md 顶部新增 0.9.2（2026-12-09）复测段：33/119、PAR-2 873.99s、lost=0、timeout=0，并保留 v0.9.0-rc1 历史段不动。",
       "contract": "1. 事实基线：main 434085c、已发布 0.9.2（tag v0.9.2，release 提交 37280f0）；119 固定集在 budget=100000、timeout=5s 下 solved=33（29 SAT / 4 UNSAT）、PAR-2=873.99s、lost=0、timeout=0，数据在 `_build/graph-evidence/N12/full.json`（同目录另有 full.md）。\n2. 只改 docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md；不得改动文末 v0.9.0-rc1 历史段的任何数字与命令，不得改写其它文档。\n3. 在文件开头（实例集合说明之后、v0.9.0-rc1 历史段之前）插入「## 0.9.2 复测（2026-12-09）」：候选版本 quiescent 0.9.2 / tag v0.9.2 / 提交 37280f0；CLI 版本与 SHA-256 用实际构建产物计算并写明；命令写明 `bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --budget 100000 --timeout 5 --repetitions 1 --skip-minisat`；结果摘要（solved 33/119、29 SAT / 4 UNSAT、PAR-2 873.99s、lost=0、timeout=0、deterministic=33/33）；明确注明 MiniSat22 数字来自 2026-12-02 更快机器状态，仅作历史参照。\n4. 验收：文档同时出现 `0.9.2`、`33/119`、`873.99`、`lost=0`、`timeout=0`，且仍保留 `v0.9.0-rc1` 历史标记；不得出现把 33/119 写成 26/119 或 22/119 的当前陈述。",
       "files": [
@@ -1533,7 +1533,7 @@
       ],
       "accept": "python -I -B -c \"import pathlib; s=pathlib.Path('docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md').read_text(encoding='utf-8'); assert '0.9.2' in s and '33/119' in s and '873.99' in s and 'lost=0' in s and 'timeout=0' in s and 'v0.9.0-rc1' in s; print('doc ok')\"",
       "commit": "",
-      "note": "派发执行·N15（sonnet），分支 task/N15；只改 119 报告文档。",
+      "note": "复核·N15（opus）审核中。",
       "parent": "G-PERF"
     }
   ]
