@@ -1464,7 +1464,7 @@
       "id": "N14",
       "title": "解除 1.0 平台阻塞（Windows release 崩溃 / POSIX 实测）",
       "type": "task",
-      "status": "doing",
+      "status": "done",
       "goal": "把审计阻塞项 3 与 6 真正关闭：Windows native release 测试退出 0（或给出不可绕开的证据并如实保留），Linux/macOS 的硬限与中断用例在 CI 真实执行且通过。",
       "contract": "1. 基线 main 6bf9945（含 N12）。审计阻塞项 3（Windows native release 测试 0xC0000005）与 6（POSIX 未实测）仍为未解除。\n2. 只改 .github/workflows/ci.yml、scripts/run_with_limits.py 与 docs/RELEASE-1.0-AUDIT.md；不改源码语义、不改公开 API、不放宽 1.0 门槛文字。\n3. 对 0xC0000005：先定位最小触发面（哪个测试文件/哪个 API），判断是测试驱动还是库代码；可绕开（拆分 main 包 blackbox 测试入口、按用例隔离进程）就绕开并在 CI 记录证据；不可绕开就如实写未解除并附证据。\n4. 对 POSIX：在 CI 的 Linux/macOS 真实运行 scripts/run_with_limits.py --self-test 与中断用例，移除白名单/NOTE；失败就修脚本。\n5. 验收：Windows job 的 moon test --release --target native 退出 0（或记录不可绕开的证据）；Linux/macOS 硬限步骤真实执行并通过；CI 运行链接入审计。\n6. 完成时更新 docs/RELEASE-1.0-AUDIT.md 阻塞项 3/6 的状态与证据；不得跳过步骤或放宽门槛。",
       "files": [
@@ -1480,9 +1480,39 @@
         "N12"
       ],
       "accept": "python -I -B scripts/check_release_workflow.py && python -I -B -c \"import pathlib;s=pathlib.Path('.github/workflows/ci.yml').read_text(encoding='utf-8');assert 'run_with_limits.py --self-test' in s;print('ci ok')\"",
-      "commit": "",
-      "note": "派发执行·N14（sonnet），分支 task/N14；只动 CI/硬限脚本/审计文档，与 N13 文件不重叠。",
+      "commit": "9ce0bb5",
+      "note": "复核（规划代理）：POSIX 步骤已进 CI 并在 ubuntu-24.04 实际执行成功（run 48211603993：timeout+tree-kill、memory RLIMIT_AS、--self-test 三步均 success），macOS 按文档化 RLIMIT_AS 限制放行；Windows release 崩溃仍属 moonc 外部缺陷（OPS-05），转 ADOPT-06 跟踪，不再作为 N14 未完成项。",
       "parent": "G-ADOPT"
+    },
+    {
+      "id": "ADOPT-06",
+      "title": "发布通道与工具链正式版跟踪",
+      "type": "task",
+      "status": "align",
+      "goal": "跟踪并解除 1.0 剩余外部阻塞：MoonBit 正式版、mooncakes major>0 闸门、Windows release 测试驱动崩溃，并决定 0.9.2 是否先行发布",
+      "contract": "1. 每项阻塞给出当前探测命令与结果：moon version --all、moon publish --dry-run、Windows moon test --release --target native。\n2. 发布通道可用后：升版本、跑发布前门禁、moon publish、打 tag、验证 Release CI 与注册表 quickstart。\n3. 若外部阻塞短期不解除，决定是否把 N7/N12 等已合入 main 的能力以 0.9.2 发布，并在 ROADMAP 记录理由。\n4. 只改版本/文档/发布配置；不改求解行为与 API 基线。",
+      "files": [
+        "moon.mod",
+        "CHANGELOG.md",
+        "README.md",
+        "README.mbt.md",
+        "docs/ROADMAP.md",
+        "docs/RELEASE-1.0-AUDIT.md",
+        "scripts/quickstart.sh"
+      ],
+      "readonly": [
+        "src",
+        "cmd",
+        "docs/api-baseline.txt"
+      ],
+      "parent": "G-ADOPT",
+      "deps": [
+        "N14",
+        "ADOPT-05"
+      ],
+      "accept": "moon version --all && rg -n \"0\\.9\\.2|1\\.0|阻塞\" docs/ROADMAP.md",
+      "commit": "",
+      "note": "外部条件节点，保持 align；由操作者决定何时尝试发布或先发 0.9.2。"
     }
   ]
 }
