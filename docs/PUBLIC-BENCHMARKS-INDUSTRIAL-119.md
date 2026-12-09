@@ -3,6 +3,19 @@
 本文件由 `scripts/run_119_report.py` 调用 `scripts/bench_public.py` 生成。
 实例集合：sat-competition-industrial-119。
 
+## 0.9.2 复测（运行 2026-12-08，文档 2026-12-09）
+
+- 候选：quiescent 0.9.2；tag `v0.9.2`；release 提交 `37280f0`。
+- CLI `--version`：`quiescent 0.9.2`；CLI SHA-256：`6902ed05a91c2ded855ce20a2652eedd82d530d7d95dbb1ca38a215f98873f6e`。
+- 运行时间：2026-12-08T11:59:00+08:00（`_build/graph-evidence/N12/full.json` 的 `environment.date`）；本文档更新于 2026-12-09。
+- 命令：`python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N12/full.json`
+- 结果：solved 33/119（29 SAT / 4 UNSAT）、PAR-2 873.99 秒、lost=0、timeout=0、deterministic=33/33；其余 86 例为 UNKNOWN。
+- 口径说明：`deterministic` 字段为单次运行口径（repetitions=1），不代表重复运行一致性；N12 阶段已用 `scripts/check_determinism.py` 对 queen、countbitssrl016、AProVE09-05 各 3 次验证一致。
+- MiniSat22 的 27/119、928.98 秒来自 2026-12-02 更快的机器状态，仅作历史参照，不与本次 0.9.2 数字直接比较。
+- 数据来源：`_build/graph-evidence/N12/full.json`。
+
+## v0.9.0-rc1 历史段（2026-12-02）
+
 - 候选标签与提交：`v0.9.0-rc1` / `d533c482f56a9e06c7c4c7eb33394290847da2d5`
 - CLI `--version`：`quiescent 0.9.0-rc1`；CLI SHA-256：`8adfc179068b7acaf75602b572d382cc41fcf2e30d3d127f0714472d92bbe7d5`
 - 固定清单 SHA-256：`c57b82522a442e9fe1299c5f0c497d80ab23b9cfb76c41d97f36b72e6d0e68d2`
