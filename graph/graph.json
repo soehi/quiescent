@@ -1579,8 +1579,9 @@
       ],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N17/full.json && python -I -B -c \"import json;d=json.load(open('_build/graph-evidence/N17/full.json'));s=d['summary']['by_timeout']['5'];assert s.get('solved',0)>=33 and s.get('timeout',0)==0\"",
       "commit": "",
-      "note": "派发执行·N17（opus）：CDCL 内 Gauss 矩阵+解释子句；独立分支 task/N17。",
-      "parent": "N16"
+      "note": "返工 r2：修行索引、重写跨方程测试、对齐验证脚本并重跑验收。执行·N17-b（sonnet）。",
+      "parent": "N16",
+      "rework_count": 1
     }
   ]
 }
