@@ -1489,7 +1489,7 @@
       "id": "ADOPT-06",
       "title": "发布通道与工具链正式版跟踪",
       "type": "task",
-      "status": "review",
+      "status": "done",
       "goal": "跟踪并解除 1.0 剩余外部阻塞：MoonBit 正式版、mooncakes major>0 闸门、Windows release 测试驱动崩溃，并决定 0.9.2 是否先行发布",
       "contract": "1. 每项阻塞给出当前探测命令与结果：moon version --all、moon publish --dry-run、Windows moon test --release --target native。\n2. 发布通道可用后：升版本、跑发布前门禁、moon publish、打 tag、验证 Release CI 与注册表 quickstart。\n3. 若外部阻塞短期不解除，决定是否把 N7/N12 等已合入 main 的能力以 0.9.2 发布，并在 ROADMAP 记录理由。\n4. 只改版本/文档/发布配置；不改求解行为与 API 基线。",
       "files": [
@@ -1512,8 +1512,8 @@
         "ADOPT-05"
       ],
       "accept": "moon version --all && rg -n \"0\\.9\\.2|1\\.0|阻塞\" docs/ROADMAP.md",
-      "commit": "37280f0",
-      "note": "复核·ADOPT-06（opus）审核中：核对三项阻塞复探、dev 160/160、quickstart、Release CI、drat-trim 7/7 的表述与证据。"
+      "commit": "1f26ffe",
+      "note": "复核·ADOPT-06（opus）通过，无必须修正项：改动仅两 docs 文件；工具链 rc1/正式版未发布、dry-run 409、默认 Windows release 0xC0000005、dev 工具链 160/160、quickstart UNSAT(0/1)、drat-trim 7/7（5 skipped 未计入）、Release CI v0.9.2 success、api/bench 仅 PR 触发——全部与实测/日志一致；1.0 门槛数值未被改写，无「已解除阻塞」超范围表述。残余外部阻塞（MoonBit 正式版、mooncakes major>0、OPS-05 默认工具链）保留在 ROADMAP 与审计第 7 节继续跟踪。"
     },
     {
       "id": "N15",
