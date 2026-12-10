@@ -1541,7 +1541,7 @@
       "id": "N16",
       "title": "关闭 mdp-28-14-sat：XOR/Gauss 传播",
       "type": "task",
-      "status": "review",
+      "status": "done",
       "goal": "在非证明求解路径加入 XOR 子句检测与 GF(2) 单元传播（复用原 CNF 子句作 reason），使 mdp-28-14-sat 在 budget=100000、timeout=5s 内解出，且 119 全量无回退。",
       "contract": "1. 基线 main ed7d302：119 solved=33、lost=0、timeout=0；mdp 在 5s/100k 内 unknown。\n2. 只做确定性改动：检测完整 XOR 组（同一变量集、2^(k-1) 条子句、奇偶模式齐全，k≥2），在传播不动点后按组做 XOR 单元传播/冲突检测；单元蕴含必须携带原子句索引作为 reason，冲突取该赋值下被完全削去的原 CNF 子句，保证 1UIP 分析合法。\n3. 只在非证明路径启用（与 local_search 同边界），不改变公开 API 语义、不引入随机性、不改预算/超时口径。\n4. 判据：mdp 在 budget=100000、timeout=5s 下返回 SAT 且模型逐子句验证通过；119 全量 solved>=33、lost=0、timeout=0；native/wasm-gc/js 测试、check_determinism、DRUP 校验不回归。\n5. 若 5s/100k 内仍解不出，整体回退（或保持开关默认关闭）并写 no-change，记录节点/冲突规模与原因。\n6. 改动范围限于 src/ 求解与预处理实现及测试；不动 API 基线、文档仅追加实验节。",
       "files": [
@@ -1554,8 +1554,8 @@
       "readonly": [],
       "deps": [],
       "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N16/full.json && python -I -B -c \"import json;d=json.load(open('_build/graph-evidence/N16/full.json'));s=d['summary']['by_timeout']['5'];assert s.get('solved',0)>=33 and s.get('timeout',0)==0\"",
-      "commit": "",
-      "note": "复核·N16-r2（opus）审核中：验证奇偶类/位宽修复、测试与 119 无回退、证据与 no-change 表述。",
+      "commit": "483297c",
+      "note": "复核·N16-r2（opus）通过：奇偶类一致/rhs 确定性、Int32 上限 31、xor_test/xor_wbtest、无日志数字已删；native 172/172、wasm-gc/js 170/170、moon fmt --check 通过；119 全量 solved=33/lost=0/timeout=0/deterministic=33/33 与 PERF-09 逐实例状态差 0；mdp 5s UNKNOWN（78,113，复跑 77,089 波动内），实例经 CaDiCaL 18.91s 证实 SAT 且 792 变量模型 0/4386 未满足。no-change 按契约 5 条成立：实现正确、默认关闭、无回退、原因有日志。执行·N16-b/执行·N16-c（sonnet），复核·N16/复核·N16-r2（opus）。证据 _build/graph-evidence/N16/、.graph/evidence/N16/。",
       "parent": "PERF-09",
       "rework_count": 1
     }
