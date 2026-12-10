@@ -1513,7 +1513,7 @@
       ],
       "accept": "moon version --all && rg -n \"0\\.9\\.2|1\\.0|阻塞\" docs/ROADMAP.md",
       "commit": "37280f0",
-      "note": "操作者决定先发 0.9.2（2026-12-09）：版本 37280f0、tag v0.9.2、mooncakes latest=0.9.2；main CI/Release/quickstart 待验证。剩余阻塞仍为 MoonBit 正式版、mooncakes major>0 通道、OPS-05。"
+      "note": "操作者决定先发 0.9.2（2026-12-09）：版本 37280f0、tag v0.9.2、mooncakes latest=0.9.2。2026-12-10 复探：moonc 仍 v1.0.0-rc1+3c0520448（正式版未出）；moon publish --dry-run 打包校验通过、服务器 409 重复版本（通道可达，major>0 闸门未变）；默认工具链 Windows moon test --release --target native 仍 0xC0000005（OPS-05 外部缺陷）；固定 dev 工具链 /d/tmp/moon-dev + MOONBIT_INSTALL_DEV=1 复跑 release native 160/160 通过；Release CI v0.9.2 run 48213468926 success，main ci/certificates/fuzz 全绿（api/bench 仅 PR 触发、main 无运行）；注册表消费端 quickstart 实测：临时模块 moon add soehi/quiescent@0.9.2 成功，按 README 引入 soehi/quiescent/src @src 调 make_clause/literal/solve 运行 UNSAT(decisions=0 conflicts=1)。另补 drat-trim 本地 7 条证书验证（审计「未验证」项）于 _build/graph-evidence/ADOPT-06/。"
     },
     {
       "id": "N15",
