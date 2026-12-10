@@ -155,6 +155,7 @@ pub fn solve_without_proof(
     ema_alpha~,
     hard_max_learnts~,
     inprocessing~,
+    xor_enabled=true,
   )
   (result, stats)
 }

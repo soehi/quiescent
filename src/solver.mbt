@@ -1408,6 +1408,60 @@ fn analyze_final(
 }
 
 ///|
+/// XOR/Gauss 实验开关。mdp-28-14-sat 在 5s/100k 内仍未解出，按契约第 5 条
+/// 默认关闭，保证 119 基线行为不变；打开后只影响非证明路径。
+const XOR_PROPAGATION_ENABLED : Bool = false
+
+///|
+/// 在 CNF 传播不动点后执行一轮有界 XOR 传播；冲突返回 reason 子句下标，
+/// 单元蕴含用原句 reason 直接入 trail，保持 1UIP 分析链合法。
+fn xor_propagate_batch(
+  xor_groups : Array[XorGroup],
+  clauses : ClauseStore,
+  assign : Array[Int32],
+  levels : Array[Int32],
+  reasons : Array[Int32],
+  trail : Array[Int32],
+  decision_level : Int32,
+) -> Int32? raise {
+  if xor_groups.is_empty() {
+    return None
+  }
+  let mut hits = 0
+  while hits < XOR_PROPAGATION_BATCH {
+    match xor_propagate(xor_groups, clauses, assign) {
+      Some(action) => {
+        if action.conflict {
+          if action.reason >= 0 {
+            return Some(action.reason)
+          }
+          return None
+        }
+        if assign[action.variable - 1] != -1 {
+          return None
+        }
+        enqueue_code(
+          if action.value == 1 {
+            action.variable * 2
+          } else {
+            action.variable * 2 + 1
+          },
+          assign,
+          levels,
+          reasons,
+          trail,
+          decision_level,
+          action.reason,
+        )
+        hits += 1
+      }
+      None => return None
+    }
+  }
+  None
+}
+
+///|
 fn solve_internal(
   input : Array[Clause],
   assumptions : Array[Literal],
@@ -1444,6 +1498,7 @@ fn solve_core(
   ema_alpha~ : Double = 0.0,
   hard_max_learnts~ : Int32 = 0,
   inprocessing~ : Bool = false,
+  xor_enabled~ : Bool = false,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   if budget < 0 {
     raise ParseError("budget 必须为非负数")
@@ -1578,6 +1633,7 @@ fn solve_core(
     max_learnts~,
     hard_max_learnts~,
     model_max=max_var,
+    xor_enabled~,
   )
 }
 
@@ -1863,6 +1919,7 @@ fn SearchState::search(
   max_learnts~ : Int32,
   hard_max_learnts~ : Int32 = 0,
   model_max~ : Int32,
+  xor_enabled~ : Bool = false,
 ) -> (SolveResult, Statistics, Array[Literal]) raise {
   let ema_alpha = self.ema_alpha
   let {
@@ -1896,6 +1953,17 @@ fn SearchState::search(
   let mut lbd_total = 0L
   let mut next_deadline_check = 1
   let mut next_decision_check = 4096
+  // XOR 传播只在非证明路径启用：NoProof 是非证明输出的唯一取值。
+  // 证明/DRUP 路径不得引入未记录推导，因此保持原有语义。
+  let xor_groups = match proof {
+    NoProof =>
+      if xor_enabled && XOR_PROPAGATION_ENABLED {
+        detect_xor_groups(clauses, max_var)
+      } else {
+        []
+      }
+    _ => []
+  }
   // 搜索期 proof-safe 化简的确定性触发点；只在开关打开时读取。
   let mut next_inprocessing = 1000
 
@@ -1934,6 +2002,14 @@ fn SearchState::search(
       decision_level,
       self.retain_mode(),
     )
+    // XOR 传播在普通传播不动点后运行，一次只推一个赋值并回到 CNF 传播。
+    let xor_conflict = if conflict is Some(_) {
+      conflict
+    } else {
+      xor_propagate_batch(
+        xor_groups, clauses, assign, levels, reasons, trail, decision_level,
+      )
+    }
     // 根层学习子句可能推出更多永久赋值。进入下一决策层前更新边界。
     if decision_level == 0 {
       boundaries[0] = trail.length()
@@ -1957,7 +2033,7 @@ fn SearchState::search(
         next_inprocessing += 1000
       }
     }
-    let step : SearchStep = match conflict {
+    let step : SearchStep = match xor_conflict {
       Some(ci) => {
         if decision_level == 0 {
           stats = { ..stats, conflicts: stats.conflicts + 1, }
@@ -2166,7 +2242,10 @@ fn SearchState::search(
         Continue
       }
       None =>
-        if decision_level < assumptions.length() {
+        if qhead.val < trail.length() {
+          // XOR 批处理刚写入的赋值先由 CNF 传播消费，再进入下一次决策。
+          Continue
+        } else if decision_level < assumptions.length() {
           // 假设阶段：按给定顺序把假设作为决策文字放入连续决策层。
           let assumption = assumptions[decision_level]
           let v = assumption.variable - 1
