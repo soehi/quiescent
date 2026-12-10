@@ -1582,6 +1582,29 @@
       "note": "复核·N17-r2（opus）通过 7/7：8c1bd07 仅 xor.mbt/xor_wbtest；反向消元 0-based 且突变测试（+1 放回→恰好两测试失败，恢复 176/176）；验证脚本镜像 rebuild（139/0、677/0）；119 solved=33/lost=0/timeout=0/PAR-2 875.22 与 PERF-09 状态差 0；mdp 关 73,409、开 27.4k/5s、30s 99,345；开关 false。no-change 按契约 5 条成立。审计 _build/graph-evidence/audit-xor/report.md：无新 unsound；启用前需处理 A1 原句区边界、D3 解释子句去重、D4/C5 断言/回退——转入 N18。",
       "parent": "N16",
       "rework_count": 1
+    },
+    {
+      "id": "N18",
+      "title": "Gauss 性能重试：批量重建与解释去重（mdp 5s）",
+      "type": "task",
+      "status": "doing",
+      "goal": "在 N17 的 Gauss/CDCL 基础上消除矩阵重建开销与解释子句膨胀，使 mdp-28-14-sat 在 budget=100000、timeout=5s 内 SAT；119 无回退。",
+      "contract": "1. 基线 main 61e6a8b：119 solved=33、lost=0、timeout=0；mdp 关 XOR 5s conflicts≈73,409；开 Gauss 5s 27,393–27,585、30s 99,345 仍 UNKNOWN（N17 证据）。\n2. 性能改造：Gauss rebuild 只在 restart 或每 N=256 冲突执行（可配置常量），或增量更新；解释子句按 (pivot,target,解释文字) 去重；Gauss 来源学习子句加标记，非 locked 时可被 reduce 删除；统计 gauss 子句数量。\n3. 防御与边界：detect_xor_groups 限定 first_learnt 并入口断言无学习子句；explanation 断言 assign[var-1] != -1；所有自由变量已赋值但主元未推出时回退普通决策并计数；bounded_preprocess 路径透传或文档说明。\n4. 判据：mdp 5s/100k SAT 且模型逐子句 0 未满足；119 solved>=33、lost=0、timeout=0；native/wasm-gc/js 测试、check_determinism、DRUP 不回归。\n5. 未达判据则保留默认关闭或整体回退并写 no-change，附可复现日志；禁止修改验收数字。\n6. 改动范围限于 src/xor.mbt、src/solver.mbt、src/types.mbt、src/xor_test.mbt、src/xor_wbtest.mbt；文档仅追加实验节。",
+      "files": [
+        "src/xor.mbt",
+        "src/solver.mbt",
+        "src/types.mbt",
+        "src/xor_test.mbt",
+        "src/xor_wbtest.mbt"
+      ],
+      "readonly": [],
+      "deps": [
+        "N17"
+      ],
+      "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N18/full.json && python -I -B -c \"import json;d=json.load(open('_build/graph-evidence/N18/full.json'));s=d['summary']['by_timeout']['5'];assert s.get('solved',0)>=33 and s.get('timeout',0)==0\"",
+      "commit": "",
+      "note": "派发执行·N18（opus）：批量重建+解释去重+审计防御项，目标 mdp 5s SAT。",
+      "parent": "N17"
     }
   ]
 }
