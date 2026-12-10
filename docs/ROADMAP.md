@@ -18,11 +18,19 @@
 
 ### v0.9.2 状态（2026-12-09）
 
+- 2026-12-10 发布阻塞复探（ADOPT-06）：
+  - 工具链：`moon version --all` 仍是 `moon 0.1.20261126 (ccd306a 2026-11-26)`、`moonc v1.0.0-rc1+3c0520448 (2026-11-26)`；MoonBit 正式版仍未发布。
+  - 发布通道：`moon publish --dry-run` 的打包、`moon check` 与 zip 校验通过（141 tasks），服务器返回 `409 Conflict`「0.9.2 duplicate」；通道可达，`0.9.2` 已在注册表，`major > 0` 闸门对 1.0 仍未变。
+  - Windows 默认工具链：`moon test --release --target native` 仍以 `0xc0000005` 崩溃（OPS-05，moonc rc1 外部缺陷）。
+  - 固定 dev 工具链：`MOONBIT_INSTALL_DEV=1 /d/tmp/moon-dev/bin/moon.exe test --release --target native` 实测 **160/160 passed，exit 0**；本地 Windows release native 已验证（此前审计记 151/151，现测试集增长到 160）。
+  - 注册表消费端 quickstart：临时模块 `moon add soehi/quiescent@0.9.2` 成功；按 README 在消费包 `moon.pkg` 引入 `"soehi/quiescent/src" @src`，用 `make_clause`/`literal`/`solve` 编译运行，UNSAT、`decisions=0 conflicts=1`。
+  - 证书：Windows + gcc 构建的 `drat-trim` 本地矩阵实测 7/7 `s VERIFIED`（`SUMMARY: 7 passed, 0 failed, 5 skipped`）；命令：`PATH=<repo>/_build/graph-evidence/tools/drat-trim:$PATH python -I -B scripts/verify_certificates.py --checker drat-trim --matrix scripts/cert_matrix.json --workdir _build/graph-evidence/ADOPT-06/cert-drat-trim --keep`；日志：`_build/graph-evidence/ADOPT-06/cert-drat-trim.log`。
+  - Release CI：tag `v0.9.2` 的 Release run `48213468926` success（37s）；main 上 CI / Certificates / DIMACS fuzz 最近一次均 success；API 与 Bench gate 工作流只由 `pull_request` 触发，main 无运行记录（不是失败）。
 - 2026-12-09 发布 `0.9.2`，把 0.9.1 之后的求解性能工作交给用户：扁平 Int32 子句存储、学习库分族策略 + blocker 内联、确定性局部搜索预解。
 - 公开 API 不变：`docs/api-baseline.txt` 仍为 157 行、57 个符号；默认参数不变，`--drup` 证书语义不变。
 - 119 固定集在 `budget=100000`、`timeout=5s` 下 solved **33/119**（29 SAT / 4 UNSAT）、PAR-2 **873.99s**、`lost=0`、`timeout=0`，1.0 数值门槛已满足。
 - 三目标测试 native 160、wasm-gc release 158、js 158 通过；POSIX 进程硬限制已在 Ubuntu/macOS CI 实测（timeout + tree-kill、Linux RLIMIT_AS、`--self-test`）。
-- 1.0 仍不发布：剩余阻塞为 MoonBit 1.0 正式版、mooncakes `major > 0` 通道、OPS-05 Windows release 测试驱动崩溃，见 [RELEASE-1.0-AUDIT.md](RELEASE-1.0-AUDIT.md) 第 7 节。
+- 1.0 仍不发布：剩余阻塞为 MoonBit 1.0 正式版、mooncakes `major > 0` 通道、OPS-05 Windows release 测试驱动崩溃（默认 stable 工具链崩溃；固定 dev 工具链本地 release native 160/160 通过，CI 亦全绿），见 [RELEASE-1.0-AUDIT.md](RELEASE-1.0-AUDIT.md) 第 7 节。
 - `mdp-28-14-sat` 仍未解，作为 N13 能力开放项追踪，不影响数值门槛。
 
 以下 `0.9.1` 条目为历史发布记录，保留用于对照：

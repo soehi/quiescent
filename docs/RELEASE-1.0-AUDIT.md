@@ -31,7 +31,7 @@
 | C9 | `moon test --target native` | 0 | `Total tests: 160, passed: 160, failed: 0.` |
 | C10 | `moon test --target wasm-gc --release` | 0 | `Total tests: 158, passed: 158, failed: 0.` |
 | C11 | `moon test --target js --release` | 0 | `Total tests: 158, passed: 158, failed: 0.` |
-| C12 | `moon test --release --target native`（Windows 本地） | **127** | `exited with exit code: 0xc0000005`（OPS-05，见判据四） |
+| C12 | `moon test --release --target native`（Windows 默认 stable 工具链） | **127** | `exited with exit code: 0xc0000005`（OPS-05，见判据四）；2026-12-10 补测固定 dev 工具链为 160/160 passed、EXIT=0 |
 | C13 | `python -I -B scripts/run_with_limits.py --self-test`（Windows） | 0 | `self-test: PASS (5/5)`（timeout/memory/passthrough/tree-kill/tree-memory） |
 | C14 | 证书矩阵条数：读取 `scripts/cert_matrix.json` | 0 | `instances 12`；`internal 12`；`drat-trim 7` |
 | C15 | 119 实例数字（2026-12-08 N12 采纳后）：`python -I -B -c "import json;s=json.load(open('_build/graph-evidence/N12/full.json',encoding='utf-8'))['summary']['by_timeout']['5'];print(s['solved'],s['sat'],s['unsat'],round(s['par2_s'],2),s['timeout'],s['error'])"` | 0 | quiescent `33 29 4 873.99 0 0`（`33/119`，29 SAT / 4 UNSAT，PAR-2 873.99s，timeout=0，lost=0；独立复跑 874.53s）；MiniSat22 `27/119（22.7%）`、`PAR-2 928.98`（历史参照，机器状态依赖） |
@@ -77,13 +77,13 @@
 
 **未满足 / 未验证**
 
-- **`drat-trim` 的 7/7 在本地未复现（未验证）**：`drat-trim` 需 Linux/gcc 构建，Windows 本地无法运行；该数字来自 `docs/ROADMAP.md:30`、`CHANGELOG.md` 与 REL-08 CI 记录，本审计只能确认矩阵含 7 条 `drat-trim` 条目（C14），未能本地验证 7/7 通过。
+- **`drat-trim` 的 7/7 已于 2026-12-10 本地验证**：在 Windows 上用 gcc 构建的 `drat-trim` 本地复跑证书矩阵，7 份 UNSAT 证书均 `s VERIFIED`，`SUMMARY: 7 passed, 0 failed, 5 skipped`。命令：`PATH=<repo>/_build/graph-evidence/tools/drat-trim:$PATH python -I -B scripts/verify_certificates.py --checker drat-trim --matrix scripts/cert_matrix.json --workdir _build/graph-evidence/ADOPT-06/cert-drat-trim --keep`；日志：`_build/graph-evidence/ADOPT-06/cert-drat-trim.log`。
 - **证书矩阵 CI 完成状态未确认（未验证）**：REL-08 采集的 `certificates-watch.log` 快照中，`Certificates · 47511750839` 的两个 job 校验步骤仍为 in-progress（`*`），快照未记录最终结论。矩阵“12 条已复核”成立，但“CI 全绿”未在本地证据中确认。
 - **`internal` 12/12 未在本地全部复现（部分未验证）**：`php_8_7_unit` / `php_8_7_max_learnts_100` 的 800KB 级证明与 3 个工业实例（`hwmcc10…`、`Steiner-9-5-bce`、`Break_unsat_04_03.xml`）在本审计窗口内未完成 internal 校验（大证明纯 Python 校验慢；`Steiner`/`Break` 需联网缓存），故 internal 的 12/12 只在文档与 REL-08 记录层面成立，本地仅 7/7 轻量子集通过（C16），其余记为未验证。
 
 **风险**：DRAT 只覆盖 `drat-trim` 可接受的子集（7/12）；LRAT/FRAT 明确不做（ROADMAP §3）。若调用方要求更强的可机检证明，存在证明格式覆盖不足的残余风险；属低—中风险。
 
-**责任动作与优先级**：在 Linux CI（或 WSL）复跑 `verify_certificates.py --checker drat-trim --matrix scripts/cert_matrix.json` 并留存 run id，把 7/7 从“文档记录”升级为“CI 已复现”；P1（发布阻断相关，见第 6 节）。补齐 industrial 子集的 internal/drat-trim 结论；P2。
+**责任动作与优先级**：在 Linux CI（或 WSL）复跑 `verify_certificates.py --checker drat-trim --matrix scripts/cert_matrix.json` 并留存 run id；Windows 本地 drat-trim 7/7 已于 2026-12-10 复跑，剩余 CI 可复现性待留存 run id；P1（发布阻断相关，见第 6 节）。补齐 industrial 子集的 internal/drat-trim 结论；P2。
 
 ---
 
@@ -130,7 +130,8 @@
 
 **未满足 / 未验证**
 
-- **Windows 本地 `moon test --release --target native` 崩溃（平台限制，未满足）**：本审计实测复现 C12，`exit code 0xc0000005`，EXIT=127；REL-08 `test-native-release.log`、`test-native-release-baseline-no-main-test.log` 记录同一崩溃。根因为 `moonc v1.0.0-rc1` core `Array[String].join` 在 native release 下缺陷（OPS-05，`docs/arch.md:99`）。CI 在 Linux/macOS 通过，Windows 本地不通过。
+- **Windows 默认 stable 工具链 `moon test --release --target native` 崩溃（平台限制，未满足）**：本审计实测复现 C12，`exit code 0xc0000005`，EXIT=127；REL-08 `test-native-release.log`、`test-native-release-baseline-no-main-test.log` 记录同一崩溃。根因为 `moonc v1.0.0-rc1` core `Array[String].join` 在 native release 下缺陷（OPS-05，`docs/arch.md:99`）。CI 在 Linux/macOS 通过，Windows 默认 stable 工具链本地不通过。
+  - 2026-12-10 补测（固定 dev 工具链）：`MOONBIT_INSTALL_DEV=1 /d/tmp/moon-dev/bin/moon.exe test --release --target native` 实测 `160/160 passed`、`EXIT=0`；本地 Windows release native 由固定 dev 工具链验证，测试集从此前审计的 151 增至 160。证据日志：`_build/audit-20261203/ops05-dev-test.log`（此前 151/151 的 dev 工具链复验记录），本次复探结论与命令同步写入 `graph/graph.json` 的 ADOPT-06 节点及 `docs/ROADMAP.md` 的 v0.9.2 状态（2026-12-10 复探 bullet）。本次 160/160 原始日志未单独保存在 `_build/graph-evidence/ADOPT-06/`，命令与结果按实测原样记录。
 - **POSIX 进程中断限制未实测（未验证）**：`run_with_limits.py` 的 POSIX 信号/进程组中断分支仅有代码审查，Windows 分支 5/5 实测；Linux/macOS 的 tree-kill 与硬中断未在本审计运行。
 
 **风险**：Windows 是 `moon.mod` 的 `preferred_target = "native"` 且为开发者主力平台，本地 release 模式测试驱动崩溃会掩盖 release-only 缺陷；POSIX 未实测意味着容器/服务器部署的中断语义存在未验证面；两者中—高风险。
@@ -168,7 +169,7 @@
 | 测试 native debug | 160 | C9 `moon test --target native` | 160 passed，EXIT=0 | 已验证 |
 | 测试 wasm-gc release | 158 | C10 | 158 passed，EXIT=0 | 已验证 |
 | 测试 js | 158 | C11 | 158 passed，EXIT=0 | 已验证 |
-| 测试 native release（Windows） | 通过 | C12 | `0xc0000005`，EXIT=127 | 未满足（OPS-05） |
+| 测试 native release（Windows，默认 stable 工具链） | 通过 | C12 | `0xc0000005`，EXIT=127；固定 dev 工具链补测 `160/160 passed`，EXIT=0 | 默认工具链未满足（OPS-05 外部缺陷）；固定 dev 工具链已验证 |
 | API 基线行数 | 157 | C4 `wc -l` | 157 | 已验证 |
 | API 符号数 | 57 | C5 `grep -c '^pub '` | 57（45 fn + 12 类型） | 已验证 |
 | API 基线一致 | OK | C6 `check_api.py --check` | `API baseline OK: 157 lines match`，EXIT=0 | 已验证 |
@@ -181,7 +182,7 @@
 | 证书矩阵条数 | 12 | C14 | 12（internal 12、drat-trim 7） | 已验证 |
 | internal 检查器（轻量子集） | 7/7 | C16 | `SUMMARY: 7 passed, 0 failed`，EXIT=0 | 已验证（部分） |
 | internal 检查器（重/工业） | 12/12 | 本地窗口内未完成 | php_8_7×2 与 3 工业实例未本地校验 | 未验证 |
-| drat-trim 通过 | 7/7 | 文档/CI 记录 | Windows 本地无法运行 | 未验证 |
+| drat-trim 通过 | 7/7 | 2026-12-10 本地复跑 | Windows + gcc 构建的 drat-trim，7/7 `s VERIFIED`，`SUMMARY: 7 passed, 0 failed, 5 skipped` | 已验证（`_build/graph-evidence/ADOPT-06/cert-drat-trim.log`） |
 | 证书 CI 全绿 | 三 job 通过 | `certificates-watch.log` | 快照 in-progress | 未验证 |
 | 进程包装器自检 | 5/5 | C13 | `PASS (5/5)`，EXIT=0 | 已验证（Windows） |
 | 0.9.1 版本 | `0.9.1` | C1/C2/C3 | `moon.mod=0.9.1`；tag `v0.9.1→5b1e1cc` | 已验证 |
@@ -198,7 +199,7 @@
 | --- | --- | --- | --- | --- |
 | 1 | MoonBit 1.0 正式版未发布 | 外部工具链 | `moon version --all` 显示 `moonc v1.0.0-rc1+3c0520448`（候选/dev） | `moonc` 正式版发布且 CI 可切到正式版，`moon version --all` 无 `rc`/`dev` |
 | 2 | mooncakes `major > 0` 发布策略 | 平台闸门 | `README.md:75`、`CHANGELOG.md:51` 记录 `1.0.0-rc1` 被 403 拒绝 | 平台放行 `major > 0` 或提供受控白名单；发布 `1.0.0` 成功 |
-| 3 | Windows native release 测试驱动崩溃（OPS-05） | 编译器缺陷 | C12 实测 `0xc0000005`，EXIT=127 | `moonc` 修复 `core Array[String].join`；`moon test --release --target native` 在 Windows `EXIT=0` |
+| 3 | Windows native release 测试驱动崩溃（OPS-05） | 编译器缺陷 | C12 默认 stable 工具链实测 `0xc0000005`，EXIT=127；固定 dev 工具链 `MOONBIT_INSTALL_DEV=1 /d/tmp/moon-dev/bin/moon.exe test --release --target native` 实测 `160/160 passed`，EXIT=0 | 默认工具链未满足（`moonc` 修复 `core Array[String].join` 后，`moon test --release --target native` 在 Windows `EXIT=0`）；固定 dev 工具链已验证 |
 | 4 | 工业 solved 率低于参照 | 能力差距 | **已满足（2026-12-08，N12 采纳后）**：33/119（29 SAT / 4 UNSAT）、PAR-2 873.99s，均优于门槛（solved>=27、PAR-2<=928.98s），lost=0、timeout=0；`mdp-28-14-sat` 仍未解，作为 N13 能力开放项记录，不改变数值门槛的达成 | 已满足；保留 mdp 残留实例与 N13 追踪 |
 | 5 | 证书矩阵 CI 完成状态未确认 | 证据缺口 | **已解除（2026-12-05）**：Certificates run [47515684983](https://github.com/soehi/quiescent/actions/runs/47515684983) 的 `Linux / internal + drat-trim` 与 `Linux / industrial UNSAT matrix` 均 success | 已满足；保留 run id 作为证据 |
 | 6 | POSIX 进程中断限制未实测 | 平台未验证 | 仅 Windows 5/5，POSIX 仅代码审查 | Linux/macOS 跑 `run_with_limits.py --self-test` 与中断用例通过 |
@@ -209,7 +210,7 @@
 
 ## 8. 未验证项清单（不得视为通过）
 
-- `drat-trim` 7/7 本地通过（Windows 无法构建，未验证；矩阵条数 12 已核实）。
+- `drat-trim` 7/7 已于 2026-12-10 本地通过（Windows + gcc 构建，日志 `_build/graph-evidence/ADOPT-06/cert-drat-trim.log`；矩阵条数 12 已核实）。
 - `internal` 检查器对 `php_8_7`（×2）与 3 个工业实例的校验未在本地完成（大证明/需联网缓存，未验证；本地仅 7/7 轻量子集通过）。
 - 证书矩阵 CI（run `47511750839`）最终全绿（快照 in-progress，未验证）。
 - POSIX（Linux/macOS）进程中断与 tree-kill（仅 Windows 5/5 实测，POSIX 未验证）。
@@ -225,3 +226,5 @@
 - `.graph/evidence/ADOPT-04/cert-internal-local.log`：本地 `internal` 检查器对 7 个轻量/边界证书用例的运行记录（`SUMMARY: 7 passed, 0 failed`）。
 - `.graph/evidence/ADOPT-04/accept.log`、`diff.patch`：由规划代理预留的验收与差异记录。
 - `.graph/evidence/REL-08/`：`accept.log`、`publish.log`、`registry-package-verify.log`、`release-watch.log`、`ci-watch.log`、`certificates-watch.log`、`test-native-release.log`、`test-native-release-baseline-no-main-test.log` 等发布期证据。
+- `_build/audit-20261203/ops05-dev-test.log`：固定 dev 工具链 Windows release native 复验日志（此前 151/151；2026-12-10 复跑测试集增至 160/160）。
+- `_build/graph-evidence/ADOPT-06/cert-drat-trim.log`：2026-12-10 Windows + gcc 构建 drat-trim 本地矩阵日志（7/7 `s VERIFIED`，5 skipped）。
