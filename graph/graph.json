@@ -1558,6 +1558,29 @@
       "note": "复核·N16-r2（opus）通过：奇偶类一致/rhs 确定性、Int32 上限 31、xor_test/xor_wbtest、无日志数字已删；native 172/172、wasm-gc/js 170/170、moon fmt --check 通过；119 全量 solved=33/lost=0/timeout=0/deterministic=33/33 与 PERF-09 逐实例状态差 0；mdp 5s UNKNOWN（78,113，复跑 77,089 波动内），实例经 CaDiCaL 18.91s 证实 SAT 且 792 变量模型 0/4386 未满足。no-change 按契约 5 条成立：实现正确、默认关闭、无回退、原因有日志。执行·N16-b/执行·N16-c（sonnet），复核·N16/复核·N16-r2（opus）。证据 _build/graph-evidence/N16/、.graph/evidence/N16/。",
       "parent": "PERF-09",
       "rework_count": 1
+    },
+    {
+      "id": "N17",
+      "title": "XOR-CDCL：Gauss 解释与学习（mdp 真正关闭）",
+      "type": "task",
+      "status": "align",
+      "goal": "在 CDCL 搜索内维护 GF(2) 矩阵，由 Gauss 消元产生单元/冲突并生成解释子句参与学习，使 mdp-28-14-sat 在 5s/100k 内 SAT；这是 N16 局部传播无法跨过的跨组消元能力。",
+      "contract": "",
+      "files": [
+        "src/xor.mbt",
+        "src/solver.mbt",
+        "src/types.mbt",
+        "src/xor_test.mbt",
+        "src/xor_wbtest.mbt"
+      ],
+      "readonly": [],
+      "deps": [
+        "N16"
+      ],
+      "accept": "",
+      "commit": "",
+      "note": "",
+      "parent": "N16"
     }
   ]
 }
