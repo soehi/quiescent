@@ -111,3 +111,132 @@ test "detect groups finds a complete parity class" {
   assert_eq(groups[0].rhs, 1)
   assert_eq(groups[0].variables.length(), 2)
 }
+
+///|
+fn gauss_test_group(variables : Array[Int32], rhs : Int32) -> XorGroup {
+  { variables, rhs, clauses: [], }
+}
+
+///|
+fn gauss_test_row_unit(matrix : GaussMatrix) -> (Int32, Int32)? {
+  let mut i = 0
+  while i < matrix.row_count {
+    let variable = gauss_mask_single(matrix.row_active[i])
+    if variable != 0 {
+      return Some((variable, matrix.row_rhs[i]))
+    }
+    i += 1
+  }
+  None
+}
+
+///|
+test "gauss rebuild derives a unit and a falsified explanation" {
+  let groups : Array[XorGroup] = [gauss_test_group([1, 2, 3], 1)]
+  let matrix = gauss_build(groups, 3)
+  let assign = Array::make(3, -1)
+  assign[0] = 1
+  assign[1] = 0
+  matrix.rebuild(assign)
+  let unit = gauss_test_row_unit(matrix)
+  inspect(unit, content="Some((3, 0))")
+  // 解释子句：目标 ¬3，加上快照内已赋值变量取反（¬1、x2）。
+  let mut row_index = 0
+  while gauss_mask_single(matrix.row_active[row_index]) != 3 {
+    row_index += 1
+  }
+  let literals = matrix.explanation(row_index, 3, 0, assign)
+  inspect(literals.length(), content="3")
+  inspect(literals[0].variable, content="3")
+  inspect(literals[0].negated, content="true")
+  inspect(literals[1].variable, content="1")
+  inspect(literals[1].negated, content="true")
+  inspect(literals[2].variable, content="2")
+  inspect(literals[2].negated, content="false")
+}
+
+///|
+test "gauss rebuild detects an inconsistent row with falsified explanation" {
+  let groups : Array[XorGroup] = [gauss_test_group([1, 2, 3], 1)]
+  let matrix = gauss_build(groups, 3)
+  let assign = Array::make(3, -1)
+  assign[0] = 1
+  assign[1] = 0
+  assign[2] = 1
+  matrix.rebuild(assign)
+  inspect(matrix.conflict_row >= 0, content="true")
+  let literals = matrix.explanation(matrix.conflict_row, 0, 0, assign)
+  inspect(literals.length(), content="3")
+  // 冲突子句在当前赋值下全部为假。
+  for lit in literals {
+    let value = assign[lit.variable - 1]
+    let literal_true = if lit.negated { value == 0 } else { value == 1 }
+    inspect(literal_true, content="false")
+  }
+}
+
+///|
+test "gauss rebuild needs a second pass to derive the target unit" {
+  // {2,3}=1、{1,3}=0。全未赋值时首次重建得到 x1⊕x3=0 与 x1⊕x2=1，无任何
+  // 单元。赋 x1=0 后第二次重建：{1,3}=0 代入 x1 后只剩 x3，与 {2,3}=1 消元
+  // 得 {2}=1，再反向消去旧行的 x2 才得到目标单元 x3=0——该单元只依赖第二次
+  // 重建的反向 phase，首次重建必须没有它。
+  let groups : Array[XorGroup] = [
+    gauss_test_group([2, 3], 1),
+    gauss_test_group([1, 3], 0),
+  ]
+  let matrix = gauss_build(groups, 3)
+  let assign = Array::make(3, -1)
+  matrix.rebuild(assign)
+  assert_true(gauss_test_row_unit(matrix) is None)
+  assign[0] = 0
+  matrix.rebuild(assign)
+  let unit = gauss_test_row_unit(matrix)
+  inspect(unit, content="Some((3, 0))")
+  // 目标单元的解释子句为 (¬3 ∨ x1)：x1=0 时推出 x3=0，且是原方程组的推论。
+  let mut row_index = 0
+  while gauss_mask_single(matrix.row_active[row_index]) != 3 {
+    row_index += 1
+  }
+  let literals = matrix.explanation(row_index, 3, 0, assign)
+  inspect(literals.length(), content="2")
+  inspect(literals[0].variable, content="3")
+  inspect(literals[0].negated, content="true")
+  inspect(literals[1].variable, content="1")
+  inspect(literals[1].negated, content="false")
+}
+
+///|
+test "gauss rebuild backward phase reduces three rows to units" {
+  // {2,5}=0、{2,3}=0、{2,3,5}=1。第三行正向消元后剩 {2}=1，但其主元 2 仍在
+  // 前两行中；只有反向 phase 把 {2} 消回旧行，才得到 x5=1、x3=1 两个单元。
+  // 不做反向时仅 x2 是单元，故该测试能区分“正向正确但反向缺失”。
+  let groups : Array[XorGroup] = [
+    gauss_test_group([2, 5], 0),
+    gauss_test_group([2, 3], 0),
+    gauss_test_group([2, 3, 5], 1),
+  ]
+  let matrix = gauss_build(groups, 5)
+  let assign = Array::make(5, -1)
+  matrix.rebuild(assign)
+  let mut seen_two = false
+  let mut seen_three = false
+  let mut seen_five = false
+  let mut i = 0
+  while i < matrix.row_count {
+    let variable = gauss_mask_single(matrix.row_active[i])
+    if variable == 2 {
+      seen_two = matrix.row_rhs[i] == 1
+    }
+    if variable == 3 {
+      seen_three = matrix.row_rhs[i] == 1
+    }
+    if variable == 5 {
+      seen_five = matrix.row_rhs[i] == 1
+    }
+    i += 1
+  }
+  inspect(seen_two, content="true")
+  inspect(seen_three, content="true")
+  inspect(seen_five, content="true")
+}

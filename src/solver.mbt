@@ -1408,9 +1408,19 @@ fn analyze_final(
 }
 
 ///|
-/// XOR/Gauss 实验开关。mdp-28-14-sat 在 5s/100k 内仍未解出，按契约第 5 条
-/// 默认关闭，保证 119 基线行为不变；打开后只影响非证明路径。
+/// N16 局部 XOR 传播开关。N17 的 GF(2) 消元覆盖同样的传播并支持跨组推导，
+/// 该局部路径保持关闭，仅保留供对照测试。
 const XOR_PROPAGATION_ENABLED : Bool = false
+
+///|
+/// N17 XOR/Gauss 消元开关（仅非证明路径）。打开时对检测到的完整 XOR 组建立
+/// GF(2) 矩阵并在 CDCL 内传播；没有 XOR 组时不建矩阵、不改变原有行为。
+///
+/// 按 N17 契约第 5 条默认关闭：矩阵消元与解释子句已实现并通过白盒测试，
+/// 但 mdp-28-14-sat 在 budget=100000、timeout=5s 下仍未解出（见
+/// `_build/graph-evidence/N17/`）。关闭后不执行 XOR 组检测、不分配矩阵，
+/// 119 全量行为与基线一致。
+const XOR_GAUSS_ENABLED : Bool = false
 
 ///|
 /// 在 CNF 传播不动点后执行一轮有界 XOR 传播；冲突返回 reason 子句下标，
@@ -1459,6 +1469,110 @@ fn xor_propagate_batch(
     }
   }
   None
+}
+
+///|
+/// 在 CNF 传播不动点后把 GF(2) 矩阵同步到当前赋值，并把消元结果转成解释
+/// 子句：单元推导生成 `(¬l_1 ∨ … ∨ ¬l_m ∨ v)` 并按普通学习子句入队（该子句
+/// 作为 reason），空行矛盾生成 `(¬l_1 ∨ … ∨ ¬l_m)` 作为冲突子句交给既有
+/// 1UIP 分析。所有文字在当前赋值下为假，且子句是原 XOR 组 CNF 编码的推论。
+/// 返回（冲突子句下标?, 新增学习子句数）。
+fn SearchState::gauss_propagate(
+  self : SearchState,
+  matrix : GaussMatrix,
+  assign : Array[Int32],
+  levels : Array[Int32],
+  reasons : Array[Int32],
+  trail : Array[Int32],
+  decision_level : Int32,
+  lbd_mark : Array[Int32],
+  lbd_stamp : @ref.Ref[Int32],
+) -> (Int32?, Int32) {
+  let mut added = 0
+  if !matrix.sync_changed(assign) {
+    return (None, 0)
+  }
+  matrix.rebuild(assign)
+  if matrix.inconsistent {
+    return (None, 0)
+  }
+  if matrix.conflict_row >= 0 {
+    let literals = matrix.explanation(matrix.conflict_row, 0, 0, assign)
+    if literals.is_empty() {
+      // 原 XOR 方程组的组合本身矛盾，与当前赋值无关。
+      matrix.inconsistent = true
+      return (None, 0)
+    }
+    let clause_index = self.clauses.count
+    self.clauses.push_literals(literals, true)
+    let lbd = clause_lbd(literals, levels, lbd_mark, lbd_stamp.val)
+    lbd_stamp.val += 1
+    self.lbds.push(lbd)
+    self.live_learnts += 1
+    added += 1
+    return (Some(clause_index), added)
+  }
+  let mut conflict : Int32? = None
+  let mut row_index = 0
+  while row_index < matrix.row_count && conflict is None {
+    let target = gauss_mask_single(matrix.row_active[row_index])
+    if target != 0 && assign[target - 1] == -1 {
+      let value = matrix.row_rhs[row_index]
+      let literals = matrix.explanation(row_index, target, value, assign)
+      let clause_index = self.clauses.count
+      self.clauses.push_literals(literals, true)
+      let lbd = clause_lbd(literals, levels, lbd_mark, lbd_stamp.val)
+      lbd_stamp.val += 1
+      self.lbds.push(lbd)
+      self.live_learnts += 1
+      added += 1
+      if literals.length() > 1 {
+        let retain = self.retain_mode()
+        add_watch(
+          self.watches,
+          negate_lit(literals[0]),
+          if retain {
+            literals[1]
+          } else {
+            literals[0]
+          },
+          clause_index,
+        )
+        add_watch(
+          self.watches,
+          negate_lit(literals[1]),
+          if retain {
+            literals[0]
+          } else {
+            literals[1]
+          },
+          clause_index,
+        )
+      }
+      assign[target - 1] = value
+      levels[target - 1] = decision_level
+      reasons[target - 1] = clause_index
+      trail.push(lit_code(literal(target, negated=value == 0)))
+    } else if target != 0 && assign[target - 1] != matrix.row_rhs[row_index] {
+      // 重建快照推出的单元已被相反赋值覆盖：解释子句此时完全为假。
+      let literals = matrix.explanation(
+        row_index,
+        target,
+        matrix.row_rhs[row_index],
+        assign,
+      )
+      let clause_index = self.clauses.count
+      self.clauses.push_literals(literals, true)
+      let lbd = clause_lbd(literals, levels, lbd_mark, lbd_stamp.val)
+      lbd_stamp.val += 1
+      self.lbds.push(lbd)
+      self.live_learnts += 1
+      added += 1
+      conflict = Some(clause_index)
+    }
+    row_index += 1
+  }
+  (conflict, added)
 }
 
 ///|
@@ -1939,7 +2053,7 @@ fn SearchState::search(
   let mut stats = { ..initial_stats, peak_learnt_clauses: self.live_learnts, }
   let seen = Array::make(max_var, false)
   let lbd_mark = Array::make(max_var + 1, 0)
-  let mut lbd_stamp = 1
+  let lbd_stamp : @ref.Ref[Int32] = @ref.Ref(1)
   let boundaries = [0]
   let mut decision_level = 0
   let mut restart_index = 1
@@ -1986,6 +2100,22 @@ fn SearchState::search(
     proof.unsat()
     return (Unsat, stats, [])
   }
+  // N17：非证明路径在根层传播后由检测到的 XOR 组建立 GF(2) 矩阵。
+  // 只有真正检测到完整 XOR 组时才分配矩阵；无 XOR 组时零额外状态。
+  let gauss_matrix = match proof {
+    NoProof =>
+      if xor_enabled && XOR_GAUSS_ENABLED {
+        let groups = detect_xor_groups(clauses, max_var)
+        if groups.is_empty() {
+          None
+        } else {
+          Some(gauss_build(groups, max_var))
+        }
+      } else {
+        None
+      }
+    _ => None
+  }
 
   // 每个循环处理一轮传播/冲突/决策；SearchStep 使非终止循环的返回类型明确。
   let running = true
@@ -2002,13 +2132,38 @@ fn SearchState::search(
       decision_level,
       self.retain_mode(),
     )
-    // XOR 传播在普通传播不动点后运行，一次只推一个赋值并回到 CNF 传播。
+    // XOR/Gauss 消元在普通传播不动点后运行：矩阵同步到当前赋值，单元推导
+    // 以解释子句为 reason 入队，矛盾行作为冲突子句回到既有分析流程。
     let xor_conflict = if conflict is Some(_) {
       conflict
     } else {
-      xor_propagate_batch(
-        xor_groups, clauses, assign, levels, reasons, trail, decision_level,
-      )
+      match gauss_matrix {
+        Some(matrix) => {
+          let (gauss_conflict, added) = self.gauss_propagate(
+            matrix, assign, levels, reasons, trail, decision_level, lbd_mark, lbd_stamp,
+          )
+          if matrix.inconsistent {
+            // GF(2) 方程组的组合本身矛盾（与赋值无关），原 CNF 必然 UNSAT。
+            stats = { ..stats, conflicts: stats.conflicts + 1, }
+            proof.unsat()
+            return (Unsat, stats, [])
+          }
+          if added > 0 {
+            stats = {
+              ..stats,
+              learnt_clauses: stats.learnt_clauses + added,
+              peak_learnt_clauses: stats.peak_learnt_clauses.max(
+                self.live_learnts,
+              ),
+            }
+          }
+          gauss_conflict
+        }
+        None =>
+          xor_propagate_batch(
+            xor_groups, clauses, assign, levels, reasons, trail, decision_level,
+          )
+      }
     }
     // 根层学习子句可能推出更多永久赋值。进入下一决策层前更新边界。
     if decision_level == 0 {
@@ -2085,8 +2240,8 @@ fn SearchState::search(
           }
         }
         // LBD 必须在回溯清空 levels 之前计算。
-        let new_lbd = clause_lbd(learnt, levels, lbd_mark, lbd_stamp)
-        lbd_stamp += 1
+        let new_lbd = clause_lbd(learnt, levels, lbd_mark, lbd_stamp.val)
+        lbd_stamp.val += 1
         // 滑动窗口只统计学习子句的 LBD；窗口满后逐条比较近期与全局均值。
         lbd_total += new_lbd.to_int64()
         lbd_window_sum += new_lbd
@@ -2274,17 +2429,29 @@ fn SearchState::search(
           // 假设已经为真时建立空决策层，保持“假设下标 = 决策层”的对应关系。
           Continue
         } else {
-          // 从堆顶取活动度最高且编号最小的未赋值变量；已赋值残留项直接丢弃。
+          // GF(2) 自由变量优先：先固定线性方程组的非主元变量，消元随即确定
+          // 全部主元，使 XOR 约束尽早参与传播。无矩阵时退回常规 VSIDS。
           let mut chosen = 0
-          let choosing = true
-          while choosing {
+          match gauss_matrix {
+            Some(matrix) => chosen = matrix.first_free_unassigned(assign)
+            None => ()
+          }
+          while chosen == 0 {
             match var_heap_pop(activity, order) {
               Some(v) =>
                 if v > model_max {
                   self.inactive.push(v)
                 } else if assign[v - 1] == -1 {
-                  chosen = v
-                  break
+                  // GF(2) 主元变量由消元唯一确定，搜索不再对其决策；一旦其行
+                  // 的自由变量全部赋值，`gauss_propagate` 会推出它。
+                  let blocked = match gauss_matrix {
+                    Some(matrix) => matrix.has_pivot(v)
+                    None => false
+                  }
+                  if !blocked {
+                    chosen = v
+                    break
+                  }
                 }
               None => break
             }
