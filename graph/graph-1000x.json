@@ -25,7 +25,7 @@
       "id": "X0",
       "title": "1000× 可行性与基线测量",
       "type": "task",
-      "status": "doing",
+      "status": "done",
       "goal": "按 docs/EXPERIMENT-1000X.md 定义量化口径，在 mdp 上实测五条候选路线的乐观上界。",
       "contract": "1. 选定 1000× 的量化口径（默认吞吐：CaDiCaL 18.91s → ≤18.91ms），固定机器/预算/重复次数。\n2. 给出每条候选路线 A-E 的理论上界与实测探针；无法在 2 小时内验证的路线必须记录不可行原因。\n3. 基线数据必须包含：本内核 100k/5s UNKNOWN、CryptoMiniSat 1.63s、CaDiCaL 18.91s、N18 Gauss 27k/5s。\n4. 只写 _build/experiment-1000x/X0/ 与 docs/EXPERIMENT-1000X.md 的实验日志节，不改 src/。\n5. 输出推荐路线与下一个可执行节点的契约草案。",
       "accept": "test -s _build/experiment-1000x/X0/feasibility.md && grep -q \"推荐路线\" _build/experiment-1000x/X0/feasibility.md",
@@ -39,7 +39,29 @@
         "R0"
       ],
       "parent": "R0",
-      "note": "1000x 可行性剖析执行中；执行·X0（opus），分支 experiment/1000x。",
+      "note": "X0 完成：A/C/D 证伪；B(CMS 原生 XOR) 173ms=109x；E 位并行 1.18s=16x；1000x(≤18.9ms) 现有路线不可达。报告 _build/experiment-1000x/X0/feasibility.md。",
+      "commit": "1d669d6"
+    },
+    {
+      "id": "X1",
+      "title": "电路级专用求解原型（mdp ≤5s）",
+      "type": "task",
+      "status": "doing",
+      "goal": "在 experimental/1000x/ 实现独立的电路/XOR 感知求解原型，使 mdp-28-14-sat 在 5s 内 SAT（先追平预算内可解），并测量与 173ms(CMS)、18.9ms(1000x) 的差距。",
+      "contract": "1. 只新增 experimental/1000x/ 与 _build/experiment-1000x/X1/；src/ 只读，不改主求解器。\n2. 输入必须从真实 CNF 解析（373 XOR 组 + 390 门定义），不得硬编码实例答案；模型输出须逐子句验证 0 未满足。\n3. 确定性：固定分支顺序/种子；同一输入 5 次运行结果一致。\n4. 判据：5 次中位 wall ≤5000ms 且 SAT；记录 conflicts/nodes/propagations；与 CMS 173ms 对比给出差距归因。\n5. 未达 5s 则记录最优 wall/节点数与瓶颈，不伪造。",
+      "accept": "test -x experimental/1000x/build.sh && bash experimental/1000x/build.sh && experimental/1000x/mdp_solver.exe \"C:/Users/ASUS/AppData/Local/quiescent-sat-competition/04ded94454830d4ea960327e8b91f5a3/mdp-28-14-sat.cnf\" | tee _build/experiment-1000x/X1/solve.log | grep -q \"^SAT\"",
+      "files": [
+        "experimental/1000x/",
+        "docs/EXPERIMENT-1000X.md"
+      ],
+      "readonly": [
+        "src/"
+      ],
+      "deps": [
+        "X0"
+      ],
+      "parent": "X0",
+      "note": "X1 电路级原型；分支 experiment/1000x，不合并 main。",
       "commit": ""
     }
   ]
