@@ -139,7 +139,13 @@ test "gauss rebuild derives a unit and a falsified explanation" {
   assign[1] = 0
   matrix.rebuild(assign)
   let unit = gauss_test_row_unit(matrix)
-  inspect(unit, content="Some((3, 0))")
+  match unit {
+    Some((variable, rhs)) => {
+      assert_eq(variable, 3)
+      assert_eq(rhs, 0)
+    }
+    None => fail("expected Gauss unit x3 = 0")
+  }
   // 解释子句：目标 ¬3，加上快照内已赋值变量取反（¬1、x2）。
   let mut row_index = 0
   while gauss_mask_single(matrix.row_active[row_index]) != 3 {
@@ -192,7 +198,13 @@ test "gauss rebuild needs a second pass to derive the target unit" {
   assign[0] = 0
   matrix.rebuild(assign)
   let unit = gauss_test_row_unit(matrix)
-  inspect(unit, content="Some((3, 0))")
+  match unit {
+    Some((variable, rhs)) => {
+      assert_eq(variable, 3)
+      assert_eq(rhs, 0)
+    }
+    None => fail("expected Gauss unit x3 = 0")
+  }
   // 目标单元的解释子句为 (¬3 ∨ x1)：x1=0 时推出 x3=0，且是原方程组的推论。
   let mut row_index = 0
   while gauss_mask_single(matrix.row_active[row_index]) != 3 {
