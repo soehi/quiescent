@@ -1,0 +1,46 @@
+{
+  "project": "quiescent",
+  "arch": "docs/arch.md",
+  "nodes": [
+    {
+      "id": "R0",
+      "title": "quiescent 工业化推进",
+      "type": "root",
+      "status": "doing",
+      "goal": "把 0.4.0 求解器推进到可嵌入、可验收、可发布、可运维的 1.0 组件",
+      "contract": "",
+      "files": [],
+      "readonly": [
+        "docs/arch.md",
+        "ARCHITECTURE.md",
+        "docs/ROADMAP.md"
+      ],
+      "deps": [],
+      "accept": "",
+      "commit": "",
+      "note": "结构节点；1.0 判据尚未全部满足，保持 doing。当前发布 0.9.1，阻塞见 docs/RELEASE-1.0-AUDIT.md 第 7 节。",
+      "parent": null
+    },
+    {
+      "id": "X0",
+      "title": "1000× 可行性与基线测量",
+      "type": "task",
+      "status": "todo",
+      "goal": "按 docs/EXPERIMENT-1000X.md 定义量化口径，在 mdp 上实测五条候选路线的乐观上界。",
+      "contract": "1. 选定 1000× 的量化口径（默认吞吐：CaDiCaL 18.91s → ≤18.91ms），固定机器/预算/重复次数。\n2. 给出每条候选路线 A-E 的理论上界与实测探针；无法在 2 小时内验证的路线必须记录不可行原因。\n3. 基线数据必须包含：本内核 100k/5s UNKNOWN、CryptoMiniSat 1.63s、CaDiCaL 18.91s、N18 Gauss 27k/5s。\n4. 只写 _build/experiment-1000x/X0/ 与 docs/EXPERIMENT-1000X.md 的实验日志节，不改 src/。\n5. 输出推荐路线与下一个可执行节点的契约草案。",
+      "accept": "test -s _build/experiment-1000x/X0/feasibility.md && grep -q \"推荐路线\" _build/experiment-1000x/X0/feasibility.md",
+      "files": [
+        "docs/EXPERIMENT-1000X.md"
+      ],
+      "readonly": [
+        "src/"
+      ],
+      "deps": [
+        "R0"
+      ],
+      "parent": "R0",
+      "note": "1000x 实验根；本图不并入主图。",
+      "commit": ""
+    }
+  ]
+}
