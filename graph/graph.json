@@ -1605,6 +1605,29 @@
       "commit": "902bc50",
       "note": "复核·N18（sonnet）通过：902bc50 仅 3 个 src 文件；trail epoch 保证回溯/重启必重建；解释去重下标失效仅降效不 unsound；审计防御项落地；mdp 开 Gauss 5s 27,137/27,361、units=32、Gauss 冲突=0、100k 预算 6.29s 耗尽仍 UNKNOWN；119 solved=33/lost=0/timeout=0 与 PERF-09 差 0；测试 178、DRUP/API 通过。no-change 按契约 5 条成立；遗留：debug_assert 仅在 debug 生效、compact 后去重缓存不重映射（效率）、复用路径缺端到端测试——不影响默认关闭。",
       "parent": "N17"
+    },
+    {
+      "id": "OPS-09",
+      "title": "修复 dev 工具链的 deprecated Show 警告",
+      "type": "task",
+      "status": "done",
+      "goal": "让 moon check --deny-warn 在当前 dev 工具链通过，避免 XOR/Gauss no-change 实验拖垮 CI",
+      "contract": "1. 定位 src/xor_wbtest.mbt 里 inspect(Option[(Int32,Int32)]) 触发的 deprecated Show 错误。\n2. 用显式 match + assert_eq 断言替代 inspect，不改变被测代码或测试语义。\n3. 本地 moon check --deny-warn 与 native 测试通过。",
+      "files": [
+        "src/xor_wbtest.mbt"
+      ],
+      "readonly": [
+        "src/xor.mbt",
+        "src/solver.mbt",
+        "cmd"
+      ],
+      "parent": "G-OPS",
+      "deps": [
+        "N18"
+      ],
+      "accept": "moon check --deny-warn && moon test --target native",
+      "commit": "c787eff",
+      "note": "执行：规划代理直接修复已被复核的 no-change 实验遗留的测试写法；不扩大范围。"
     }
   ]
 }
