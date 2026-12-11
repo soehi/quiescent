@@ -1416,10 +1416,12 @@ const XOR_PROPAGATION_ENABLED : Bool = false
 /// N17 XOR/Gauss 消元开关（仅非证明路径）。打开时对检测到的完整 XOR 组建立
 /// GF(2) 矩阵并在 CDCL 内传播；没有 XOR 组时不建矩阵、不改变原有行为。
 ///
-/// 按 N17 契约第 5 条默认关闭：矩阵消元与解释子句已实现并通过白盒测试，
-/// 但 mdp-28-14-sat 在 budget=100000、timeout=5s 下仍未解出（见
-/// `_build/graph-evidence/N17/`）。关闭后不执行 XOR 组检测、不分配矩阵，
-/// 119 全量行为与基线一致。
+/// 按 N17 契约第 5 条默认关闭；N18 完成批量重建（每 256 冲突或回溯时重建）、
+/// 解释子句去重与 Gauss 子句可删标记后，mdp-28-14-sat 仍在 budget=100000、
+/// timeout=5000ms 下 UNKNOWN（见 `_build/graph-evidence/N18/no-change.txt`）。
+/// 实测该实例的 Gauss 推导极少（5s 内 units=0、Gauss 冲突=0），瓶颈不是
+/// 矩阵重建而是稀疏随机奇偶系统下跨组消元的边际收益；因此 N18 保持默认
+/// 关闭。关闭后不执行 XOR 组检测、不分配矩阵，119 全量行为与基线一致。
 const XOR_GAUSS_ENABLED : Bool = false
 
 ///|
@@ -1472,11 +1474,61 @@ fn xor_propagate_batch(
 }
 
 ///|
+/// N18：Gauss 批量重建间隔（冲突数）。矩阵不再是“每次赋值变化就重建”，
+/// 而是每 `GAUSS_REBUILD_INTERVAL` 次冲突或 trail 变短（回溯/重启）时重建；
+/// 其余传播不动点直接跳过矩阵，避免每轮 13×UInt64×row 的整表重建。
+const GAUSS_REBUILD_INTERVAL : Int32 = 256
+
+///|
+/// N18：Gauss 解释子句去重。键由 (pivot, target, 解释文字) 组成；命中且
+/// 子句库中该下标的文字完全一致时复用已有子句，不再追加，避免解释子句
+/// 在反复重推中无限膨胀。返回（子句下标, 是否新增）。
+fn SearchState::gauss_clause(
+  self : SearchState,
+  matrix : GaussMatrix,
+  literals : Array[Literal],
+  pivot : Int32,
+  target : Int32,
+  levels : Array[Int32],
+  lbd_mark : Array[Int32],
+  lbd_stamp : @ref.Ref[Int32],
+) -> (Int32, Bool) {
+  let key = gauss_explanation_key(pivot, target, literals)
+  let mut reused : Int32? = None
+  match matrix.explanations.get(key) {
+    Some(index) =>
+      if index < self.clauses.count &&
+        gauss_clause_matches(self.clauses, index, literals) {
+        reused = Some(index)
+      }
+    None => ()
+  }
+  match reused {
+    Some(index) => (index, false)
+    None => {
+      let clause_index = self.clauses.count
+      self.clauses.push_literals(literals, true)
+      let lbd = clause_lbd(literals, levels, lbd_mark, lbd_stamp.val)
+      lbd_stamp.val += 1
+      self.lbds.push(lbd)
+      self.live_learnts += 1
+      matrix.explanations.set(key, clause_index)
+      (clause_index, true)
+    }
+  }
+}
+
+///|
 /// 在 CNF 传播不动点后把 GF(2) 矩阵同步到当前赋值，并把消元结果转成解释
 /// 子句：单元推导生成 `(¬l_1 ∨ … ∨ ¬l_m ∨ v)` 并按普通学习子句入队（该子句
 /// 作为 reason），空行矛盾生成 `(¬l_1 ∨ … ∨ ¬l_m)` 作为冲突子句交给既有
 /// 1UIP 分析。所有文字在当前赋值下为假，且子句是原 XOR 组 CNF 编码的推论。
 /// 返回（冲突子句下标?, 新增学习子句数）。
+///
+/// N18 调度：仅当距上次重建已过 `GAUSS_REBUILD_INTERVAL` 次冲突、或 trail
+/// 比上次重建时更短（回溯/重启使快照赋值失效）才重建；其余调用直接返回。
+/// 解释子句经 `gauss_clause` 去重；Gauss 来源子句与普通学习子句同区存放，
+/// 因此 `reduce_learnts` 对非 locked 的 Gauss 子句同样可删除（单元/二值除外）。
 fn SearchState::gauss_propagate(
   self : SearchState,
   matrix : GaussMatrix,
@@ -1487,29 +1539,51 @@ fn SearchState::gauss_propagate(
   decision_level : Int32,
   lbd_mark : Array[Int32],
   lbd_stamp : @ref.Ref[Int32],
+  conflicts : Int32,
+  trail_epoch : Int32,
 ) -> (Int32?, Int32) {
   let mut added = 0
-  if !matrix.sync_changed(assign) {
+  self.gauss_calls += 1
+  let interval_due = matrix.last_rebuild_conflict < 0 ||
+    conflicts - matrix.last_rebuild_conflict >= GAUSS_REBUILD_INTERVAL
+  // 任何回溯/重启都会让重建快照里的已赋值变量重新变成未赋值或改值，此时
+  // 快照右值不再可信，必须立即重建再生成解释。用单调 trail 代数判断而不是
+  // 比较 trail 长度：回溯后 CNF 传播可能把长度补回原值，长度比较会漏判。
+  let stale = matrix.last_rebuild_epoch != trail_epoch
+  if !interval_due && !stale {
     return (None, 0)
   }
   matrix.rebuild(assign)
+  matrix.last_rebuild_conflict = conflicts
+  matrix.last_rebuild_epoch = trail_epoch
+  self.gauss_rebuilds += 1
   if matrix.inconsistent {
     return (None, 0)
   }
   if matrix.conflict_row >= 0 {
-    let literals = matrix.explanation(matrix.conflict_row, 0, 0, assign)
+    let row_index = matrix.conflict_row
+    let literals = matrix.explanation(row_index, 0, 0, assign)
     if literals.is_empty() {
       // 原 XOR 方程组的组合本身矛盾，与当前赋值无关。
       matrix.inconsistent = true
       return (None, 0)
     }
-    let clause_index = self.clauses.count
-    self.clauses.push_literals(literals, true)
-    let lbd = clause_lbd(literals, levels, lbd_mark, lbd_stamp.val)
-    lbd_stamp.val += 1
-    self.lbds.push(lbd)
-    self.live_learnts += 1
-    added += 1
+    let (clause_index, is_new) = self.gauss_clause(
+      matrix,
+      literals,
+      matrix.row_pivot[row_index],
+      0,
+      levels,
+      lbd_mark,
+      lbd_stamp,
+    )
+    self.gauss_conflicts += 1
+    if is_new {
+      self.gauss_learnts += 1
+      added += 1
+    } else {
+      self.gauss_dedup += 1
+    }
     return (Some(clause_index), added)
   }
   let mut conflict : Int32? = None
@@ -1519,35 +1593,44 @@ fn SearchState::gauss_propagate(
     if target != 0 && assign[target - 1] == -1 {
       let value = matrix.row_rhs[row_index]
       let literals = matrix.explanation(row_index, target, value, assign)
-      let clause_index = self.clauses.count
-      self.clauses.push_literals(literals, true)
-      let lbd = clause_lbd(literals, levels, lbd_mark, lbd_stamp.val)
-      lbd_stamp.val += 1
-      self.lbds.push(lbd)
-      self.live_learnts += 1
-      added += 1
-      if literals.length() > 1 {
-        let retain = self.retain_mode()
-        add_watch(
-          self.watches,
-          negate_lit(literals[0]),
-          if retain {
-            literals[1]
-          } else {
-            literals[0]
-          },
-          clause_index,
-        )
-        add_watch(
-          self.watches,
-          negate_lit(literals[1]),
-          if retain {
-            literals[0]
-          } else {
-            literals[1]
-          },
-          clause_index,
-        )
+      let (clause_index, is_new) = self.gauss_clause(
+        matrix,
+        literals,
+        matrix.row_pivot[row_index],
+        target,
+        levels,
+        lbd_mark,
+        lbd_stamp,
+      )
+      self.gauss_units += 1
+      if is_new {
+        self.gauss_learnts += 1
+        added += 1
+        if literals.length() > 1 {
+          let retain = self.retain_mode()
+          add_watch(
+            self.watches,
+            negate_lit(literals[0]),
+            if retain {
+              literals[1]
+            } else {
+              literals[0]
+            },
+            clause_index,
+          )
+          add_watch(
+            self.watches,
+            negate_lit(literals[1]),
+            if retain {
+              literals[0]
+            } else {
+              literals[1]
+            },
+            clause_index,
+          )
+        }
+      } else {
+        self.gauss_dedup += 1
       }
       assign[target - 1] = value
       levels[target - 1] = decision_level
@@ -1561,13 +1644,22 @@ fn SearchState::gauss_propagate(
         matrix.row_rhs[row_index],
         assign,
       )
-      let clause_index = self.clauses.count
-      self.clauses.push_literals(literals, true)
-      let lbd = clause_lbd(literals, levels, lbd_mark, lbd_stamp.val)
-      lbd_stamp.val += 1
-      self.lbds.push(lbd)
-      self.live_learnts += 1
-      added += 1
+      let (clause_index, is_new) = self.gauss_clause(
+        matrix,
+        literals,
+        matrix.row_pivot[row_index],
+        target,
+        levels,
+        lbd_mark,
+        lbd_stamp,
+      )
+      self.gauss_conflicts += 1
+      if is_new {
+        self.gauss_learnts += 1
+        added += 1
+      } else {
+        self.gauss_dedup += 1
+      }
       conflict = Some(clause_index)
     }
     row_index += 1
@@ -1737,7 +1829,7 @@ fn solve_core(
     }
     clause_index += 1
   }
-  state.search(
+  let (result, stats, core) = state.search(
     ModelInput::RawClauses(input),
     assumptions,
     budget,
@@ -1749,6 +1841,14 @@ fn solve_core(
     model_max=max_var,
     xor_enabled~,
   )
+  // N18：只在真正检测到 XOR 组（建了矩阵）时输出 Gauss 调试统计；无 XOR 组
+  // 的实例不产生任何额外输出，也不进入该分支。
+  if state.gauss_active {
+    eprintln(
+      "c gauss rebuilds=\{state.gauss_rebuilds} units=\{state.gauss_units} conflicts=\{state.gauss_conflicts} learnts=\{state.gauss_learnts} dedup=\{state.gauss_dedup} fallbacks=\{state.gauss_fallbacks} calls=\{state.gauss_calls}",
+    )
+  }
+  (result, stats, core)
 }
 
 ///|
@@ -1761,6 +1861,10 @@ fn solve_bounded(
   hard_max_learnts~ : Int32 = 0,
   inprocessing~ : Bool = false,
 ) -> (SolveResult, Statistics) raise {
+  // N18 说明：有界预处理路径（`solve_bounded`）不透传 `xor_enabled`，即
+  // 保持 XOR/Gauss 关闭。该路径用消元变量重建模型，预处理后的句子集不再是
+  // 原 CNF 的完整 XOR 组编码，直接建矩阵会改变原语义；显式文档化这一选择，
+  // 不修改既有行为（`solve_core` 的 `xor_enabled` 默认 false）。
   // 参数校验必须先于空子句、预处理超时与预处理 UNSAT 等提前返回；
   // 否则有界预处理会绕过负硬上限检查并错误地返回 Unsat/Unknown。
   if hard_max_learnts < 0 {
@@ -1840,6 +1944,17 @@ priv struct SearchState {
   mut ema_alpha : Double
   /// 搜索期 proof-safe 化简开关；默认关闭，关闭时热路径不进入任何新分支。
   mut inprocessing : Bool
+  /// N18 Gauss 统计与调度：仅在检测到 XOR 组（建了矩阵）时非零/启用。
+  mut gauss_active : Bool
+  mut gauss_rebuilds : Int32
+  mut gauss_units : Int32
+  mut gauss_conflicts : Int32
+  mut gauss_learnts : Int32
+  mut gauss_dedup : Int32
+  mut gauss_fallbacks : Int32
+  mut gauss_calls : Int32
+  /// 每次 cancel_until 增加的 trail 代数；Gauss 快照按代数失效。
+  mut trail_epoch : Int32
 }
 
 ///|
@@ -1879,6 +1994,15 @@ fn SearchState::new(
     variable_inc: 1.0,
     ema_alpha,
     inprocessing,
+    gauss_active: false,
+    gauss_rebuilds: 0,
+    gauss_units: 0,
+    gauss_conflicts: 0,
+    gauss_learnts: 0,
+    gauss_dedup: 0,
+    gauss_fallbacks: 0,
+    gauss_calls: 0,
+    trail_epoch: 0,
   }
   state.grow(max_var)
   state
@@ -2105,10 +2229,15 @@ fn SearchState::search(
   let gauss_matrix = match proof {
     NoProof =>
       if xor_enabled && XOR_GAUSS_ENABLED {
-        let groups = detect_xor_groups(clauses, max_var)
+        let groups = detect_xor_groups(
+          clauses,
+          max_var,
+          first_learnt=self.first_learnt,
+        )
         if groups.is_empty() {
           None
         } else {
+          self.gauss_active = true
           Some(gauss_build(groups, max_var))
         }
       } else {
@@ -2140,7 +2269,16 @@ fn SearchState::search(
       match gauss_matrix {
         Some(matrix) => {
           let (gauss_conflict, added) = self.gauss_propagate(
-            matrix, assign, levels, reasons, trail, decision_level, lbd_mark, lbd_stamp,
+            matrix,
+            assign,
+            levels,
+            reasons,
+            trail,
+            decision_level,
+            lbd_mark,
+            lbd_stamp,
+            stats.conflicts,
+            self.trail_epoch,
           )
           if matrix.inconsistent {
             // GF(2) 方程组的组合本身矛盾（与赋值无关），原 CNF 必然 UNSAT。
@@ -2281,6 +2419,7 @@ fn SearchState::search(
           activity,
           order,
         )
+        self.trail_epoch += 1
         // 回溯后必须丢弃高于目标层的决策层边界；否则下一次决策会把
         // 新边界追加到错误的数组下标，后续回溯会弹错 trail 位置。
         while boundaries.length() > backtrack_level + 1 {
@@ -2343,6 +2482,7 @@ fn SearchState::search(
             activity,
             order,
           )
+          self.trail_epoch += 1
           while boundaries.length() > 1 {
             boundaries.pop() |> ignore
           }
@@ -2454,6 +2594,25 @@ fn SearchState::search(
                   }
                 }
               None => break
+            }
+          }
+          if chosen == 0 {
+            // N18 防御：堆里只剩未赋值主元时（批量重建下矩阵快照可能滞后），
+            // 回退为普通决策，直接选编号最小的未赋值主元并计数，避免把
+            // 未赋值变量当作 false 输出 SAT 模型。
+            match gauss_matrix {
+              Some(matrix) => {
+                let mut v = 1
+                while v <= model_max {
+                  if assign[v - 1] == -1 && matrix.has_pivot(v) {
+                    chosen = v
+                    self.gauss_fallbacks += 1
+                    break
+                  }
+                  v += 1
+                }
+              }
+              None => ()
             }
           }
           if chosen == 0 {

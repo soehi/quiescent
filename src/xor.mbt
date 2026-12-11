@@ -162,14 +162,24 @@ fn xor_support_key(variables : Array[Int32]) -> String {
 
 ///|
 /// 检测原句区中全部完整 XOR 组，按变量支撑稳定排序。
-fn detect_xor_groups(clauses : ClauseStore, max_var : Int32) -> Array[XorGroup] {
+///
+/// N18：只扫描 `[0, first_learnt)` 的原句区，避免学习子句被误判为 XOR 方程；
+/// 入口断言调用点尚未追加学习子句（矩阵只在搜索开始时建立，此不变量应始终成立）。
+/// 省略 `first_learnt` 时扫描全部子句，供白盒测试与旧调用保持兼容。
+fn detect_xor_groups(
+  clauses : ClauseStore,
+  max_var : Int32,
+  first_learnt~ : Int32 = -1,
+) -> Array[XorGroup] {
+  let limit = if first_learnt < 0 { clauses.count } else { first_learnt }
+  debug_assert(fn() { clauses.count == limit })
   if max_var < 1 {
     return []
   }
   let supports : @hashmap.HashMap[String, Array[Int32]] = @hashmap.HashMap([])
   let groups_vars : @hashmap.HashMap[String, Array[Int32]] = @hashmap.HashMap([])
   let mut ci = 0
-  while ci < clauses.count {
+  while ci < limit {
     let width = clauses.lengths[ci]
     if width >= 2 && width <= XOR_MAX_VARIABLES {
       let variables = xor_support_of_clause(clauses, ci)
@@ -365,7 +375,9 @@ fn xor_propagate(
 /// `row_full/row_active/row_rhs/row_pivot` 是每次重建输出的既约阶梯行，
 /// 其中 `row_active` 只含当前未赋值变量，`row_full` 保留全部变量用于解释。
 /// `pivot_row/presence` 是重建期的“主元 → 行”“变量 → 含该变量的行”索引，
-/// 使消元只触碰相关行。`values` 记录上次重建时的赋值，用于检测新赋值。
+/// 使消元只触碰相关行。
+/// `last_rebuild_conflict/rebuild_trail` 记录上次重建的冲突数与 trail 长度，
+/// 供 N18 的批量重建调度判断；`explanations` 按 (pivot,target,文字) 去重。
 priv struct GaussMatrix {
   words : Int32
   row_words : Int32
@@ -380,14 +392,18 @@ priv struct GaussMatrix {
   pivot_row : Array[Int32]
   presence_index : Array[Int32]
   presence : Array[Array[UInt64]]
-  values : Array[Int32]
   tracked : Array[Int32]
   pivot : Array[Bool]
   free_vars : Array[Int32]
   mut free_count : Int32
   mut conflict_row : Int32
-  mut initialized : Bool
   mut inconsistent : Bool
+  /// N18：上次重建时的冲突计数与 trail 长度。批量重建按冲突间隔触发，
+  /// 回溯使 trail 变短时强制重建（快照里的已赋值变量必须仍然赋值）。
+  mut last_rebuild_conflict : Int32
+  mut last_rebuild_epoch : Int32
+  /// N18 解释去重：(pivot, target, 解释文字) → 子句下标。
+  explanations : @hashmap.HashMap[String, Int32]
 }
 
 ///|
@@ -512,7 +528,6 @@ fn gauss_build(groups : Array[XorGroup], max_var : Int32) -> GaussMatrix {
     row_active.push(Array::make(words, 0UL))
     index += 1
   }
-  let values = Array::make(max_var, -1)
   let counts = Array::make(max_var + 1, 0)
   for mask in eq_full {
     let mut wi = 0
@@ -558,14 +573,15 @@ fn gauss_build(groups : Array[XorGroup], max_var : Int32) -> GaussMatrix {
     pivot_row,
     presence_index,
     presence,
-    values,
     tracked,
     pivot: Array::make(max_var, false),
     free_vars,
     free_count: 0,
     conflict_row: -1,
-    initialized: false,
     inconsistent: false,
+    last_rebuild_conflict: -1,
+    last_rebuild_epoch: -1,
+    explanations: @hashmap.HashMap([]),
   }
 }
 
@@ -593,23 +609,6 @@ fn GaussMatrix::has_pivot(self : GaussMatrix, variable : Int32) -> Bool {
     return false
   }
   self.pivot[variable - 1]
-}
-
-///|
-/// 检查矩阵支撑内是否出现新赋值；有变化（或首次调用）时返回 true。
-fn GaussMatrix::sync_changed(self : GaussMatrix, assign : Array[Int32]) -> Bool {
-  if !self.initialized {
-    return true
-  }
-  let mut changed = false
-  for variable in self.tracked {
-    let now = assign[variable - 1]
-    if now != self.values[variable - 1] {
-      self.values[variable - 1] = now
-      changed = true
-    }
-  }
-  changed
 }
 
 ///|
@@ -749,7 +748,6 @@ fn GaussMatrix::rebuild(self : GaussMatrix, assign : Array[Int32]) -> Unit {
     equation += 1
   }
   self.row_count = out_count
-  self.initialized = true
   // 刷新主元标记与自由变量表。
   for variable in self.tracked {
     self.pivot[variable - 1] = false
@@ -795,6 +793,9 @@ fn GaussMatrix::explanation(
       // 期间新增的赋值不参与该行的右值，若写入子句会得到过强（不合法）子句。
       if variable != target && !gauss_mask_has(active, variable) {
         let value = assign[variable - 1]
+        // 防御：快照内已赋值的变量在解释构造时仍必须赋值。回溯会先触发
+        // 矩阵重建（trail 变短），因此该不变量在正常流程下始终成立。
+        debug_assert(fn() { value != -1 })
         literals.push(literal(variable, negated=value == 1))
       }
       word = word & (word - 1UL)
@@ -802,4 +803,48 @@ fn GaussMatrix::explanation(
     words_index += 1
   }
   literals
+}
+
+///|
+/// N18：解释子句去重键，按 (pivot, target, 解释文字) 构造。
+/// 文字顺序固定为解释子句的排列顺序（目标在前、其余按变量升序），
+/// 因此同一条解释总是得到同一个键。
+fn gauss_explanation_key(
+  pivot : Int32,
+  target : Int32,
+  literals : Array[Literal],
+) -> String {
+  let buf = StringBuilder()
+  buf.write_string("\{pivot}:\{target}:")
+  for lit in literals {
+    buf.write_string(lit_code(lit).to_string())
+    buf.write_char(',')
+  }
+  buf.to_string()
+}
+
+///|
+/// N18：校验子句库中 `index` 位置的文字与 `literals` 完全一致。学习库精简
+/// 会移动子句下标，命中缓存后必须逐字比对，避免把去重键错误地映射到别的子句。
+fn gauss_clause_matches(
+  clauses : ClauseStore,
+  index : Int32,
+  literals : Array[Literal],
+) -> Bool {
+  if index < 0 || index >= clauses.count {
+    return false
+  }
+  let base = clauses.offsets[index]
+  let length = clauses.lengths[index]
+  if length != literals.length() {
+    return false
+  }
+  let mut i = 0
+  while i < length {
+    if clauses.literals[base + i] != lit_code(literals[i]) {
+      return false
+    }
+    i += 1
+  }
+  true
 }

@@ -240,3 +240,27 @@ test "gauss rebuild backward phase reduces three rows to units" {
   inspect(seen_three, content="true")
   inspect(seen_five, content="true")
 }
+
+///|
+test "explanation dedup key separates pivot, target and literals" {
+  let lits = [literal(3), literal(1, negated=true)]
+  let key = gauss_explanation_key(3, 3, lits)
+  inspect(key == gauss_explanation_key(3, 3, lits), content="true")
+  inspect(key == gauss_explanation_key(4, 3, lits), content="false")
+  inspect(key == gauss_explanation_key(3, 2, lits), content="false")
+  inspect(key == gauss_explanation_key(3, 3, [literal(3)]), content="false")
+}
+
+///|
+test "clause match rejects stale or different clauses" {
+  let store = xor_test_store([[2, 4]])
+  inspect(
+    gauss_clause_matches(store, 0, [literal(1), literal(2)]),
+    content="true",
+  )
+  inspect(gauss_clause_matches(store, 0, [literal(1)]), content="false")
+  inspect(
+    gauss_clause_matches(store, 1, [literal(1), literal(2)]),
+    content="false",
+  )
+}
