@@ -1308,3 +1308,43 @@ timeout=0、PAR-2=876.18s（基线 873.99s，差异来自机器负载），计�
 - 空日志/仅启动行：`decode.log`、`probe_mergesat3.log`、`probe_kissat404.log` 为 0 字节；
   `probe_glucose.log` 仅 `vars 792 clauses 4386` 与 `bootstrapped 0.00` 两行，无结果。
   外部求解器 probe 未保留对应脚本，只有上列日志。
+
+## 28. XOR/Gauss 系列实验（N16–N18，no-change）
+
+日期：2026-12-10。目标：关闭 `mdp-28-14-sat`（5s/100k 预算）。三节点均按契约第 5 条
+保留默认关闭的实现并写 no-change；119 全量在每个节点均保持 solved=33、lost=0、
+timeout=0。
+
+**实现**（默认 `XOR_PROPAGATION_ENABLED=false`、`XOR_GAUSS_ENABLED=false`）：
+
+- N16：完整奇偶类 XOR 组检测（同一变量集、2^(k-1) 条、parity 一致、k≤31）与组内
+  GF(2) 单元传播；reason 复用该赋值下成为单元句的原 CNF 子句。
+- N17：CDCL 内 `GaussMatrix`（13×UInt64 覆盖 792 变量）与解释子句：单元
+  `(¬l₁∨…∨¬lₘ∨v)`、冲突 `(¬l₁∨…∨¬lₘ)`，来源行记录原方程集合，进入 1UIP。
+- N18：批量重建（256 冲突间隔 + trail 代数失效）、解释子句按 (pivot,target,文字)
+  去重、first_learnt 原句区边界、主元阻塞回退与断言。
+
+**实测**（Windows native release，budget=100000，timeout=5s）：
+
+| 配置 | 冲突数/5s | 结果 |
+| --- | --- | --- |
+| 基线（XOR 关闭） | 73,409 / 73,233 | UNKNOWN |
+| N16 组内 XOR 传播 | 45,041 | UNKNOWN |
+| N17 Gauss（每次传播后重建） | 27,393–27,585 | UNKNOWN |
+| N18 批量重建 + 去重 | 27,137–27,361 | UNKNOWN |
+| N18 100k 预算跑满 | 100,001（wall 6.3–7.3s） | UNKNOWN |
+
+N18 计数：`rebuilds≈13.7k`、Gauss `units=32`、Gauss 冲突 `0`、Gauss 学习子句 `32`；
+30s 时 93,985 冲突仍 UNKNOWN。外部参照：CaDiCaL 195 18.91s SAT（约 1.18M 冲突量级）、
+PySAT CryptoMiniSat 1.63s SAT。
+
+**归因**：局部 XOR 单元传播与 CNF watched 传播等价；本实现的 Gauss 在自由变量
+（恰为 1..28）尚未大量赋值前无法从跨方程消元得到单变量行，实际只产生 32 个单元、
+0 个冲突解释，对冲突效率没有可测贡献。要在 100k 冲突内解出，需要 CryptoMiniSat 级
+的 XOR-CDCL 引擎（矩阵随搜索增量维护、XOR-aware 冲突分析与子句学习），超出当前内核
+的改动面。默认关闭保证 119 行为不变。
+
+证据：`_build/graph-evidence/N16/`、`N17/`、`N18/`（full.json、no-change.txt、
+mdp/开关日志、测试与确定性日志），`.graph/evidence/N1{6,7,8}/`，以及
+`_build/graph-evidence/audit-xor/report.md`（独立审计：无新 unsound 缺陷，列出启用前
+需处理的项）。
