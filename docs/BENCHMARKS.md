@@ -1348,3 +1348,35 @@ PySAT CryptoMiniSat 1.63s SAT。
 mdp/开关日志、测试与确定性日志），`.graph/evidence/N1{6,7,8}/`，以及
 `_build/graph-evidence/audit-xor/report.md`（独立审计：无新 unsound 缺陷，列出启用前
 需处理的项）。
+
+## 29. N19 位并行电路预解（mdp 差距关闭（mdp-28-14-sat / -16-sat），35/119）
+
+日期：2026-12-12。目标：在非证明路径上为“线性层 + 门层”电路型 CNF 增加确定性预解，关闭 5s/100k 预算下长期 UNKNOWN 的 `mdp-28-14-sat`，且不改变其余实例与证明路径行为。
+
+**算法**（`src/circuit.mbt`，`solve_without_proof`（`src/types.mbt:148`）的非证明路径先尝试）：
+
+- 检测：`xor.mbt` 的 `detect_xor_groups` 识别原 CNF 中的完整 XOR 组（同一变量集、2^(k-1) 条、parity 一致）；无 XOR 组直接返回 `None`。
+- 线性层：各组按 GF(2) 行阶梯消元 + 反向消元（RREF），pivot 取每行最高列，得到每个 pivot 变量关于自由变量的仿射表达式；消元中出现 `0=1` 或残留 pivot 列即结构不成立。
+- 结构过滤器：变量数 ≤1024、子句数 ≤20000、自由变量 ≤28、门支撑变量 ≤3、候选支撑 ≤16；根层 unit 子句与未被门覆盖的子句必须一致，变量必须全部被 pivot/自由变量/门覆盖，否则回退。
+- 门解码：对每个非 pivot 变量，在编号更小的候选支撑上搜索 1–3 变量的唯一真值表（`circuit_covers` + `circuit_truth_table`）；门定义不唯一即回退。
+- 位并行：自由变量按 0..2^f-1 顺序切成 64 路一组（低位 6 个自由变量对应 64 个 lane），pivot 用 64 位掩码 XOR 求值，门用 64 位 AND/OR/XOR/ANDN/ORN 求值；每轮先套用根层 unit 与其余子句的 lane 过滤器，再从存活 lane 构造完整模型。
+- 模型复核：候选模型逐条交给 `satisfies` 复核，只有全部子句满足才返回 SAT；否则继续枚举或回退。枚举顺序、消元顺序与门支撑选择均固定，无随机性。
+- 回退边界：预解自身墙钟上限 1s，并与调用方 deadline 取较小者；非 XOR、自由变量 >28、门不唯一或变量未覆盖、规模超限、超时均返回 `None`，静默回退既有局部搜索/CDCL。证明模式（`--drup` 等）不进入该路径，proof/drup/incremental/bounded 行为不变。
+
+**实测**（Windows native release，`budget=100000`、`timeout=5s`、`repetitions=1`）：
+
+- 119 固定集：solved=35（31 SAT / 4 UNSAT）、unknown=84、timeout=0、error=0、lost=0、PAR-2 854.79s、deterministic=35/35。
+- 新增解：`mdp-28-14-sat` SAT，463.4ms（5 次复核 525–563ms）；`mdp-28-16-sat` SAT，310.2ms。
+- 其余 117 例状态与 33 解基线完全一致；`mdp-28-14-unsat` 在 1s 预解上限后回退 CDCL，5s 口径仍为 UNKNOWN（与基线一致）。
+
+**回退边界一览**：
+
+| 条件 | 行为 |
+| --- | --- |
+| 无完整 XOR 组 / 消元出现 `0=1` | 返回 `None`，走局部搜索 + CDCL |
+| 变量 >1024、子句 >20000 | 不进入预解 |
+| 自由变量 >28（>2^28 赋值） | 不进入预解 |
+| 门支撑 >3、候选 >16、门定义不唯一或变量未覆盖 | 不进入预解 |
+| 预解超过 1s 或调用方 deadline 到期 | 立即停止，回退 CDCL |
+
+**证据**：`_build/graph-evidence/N19/`（`full.json`/`full.log`：`instances=119 ... deterministic=35/35`；`mdp-run-1..3.out`；`full-prefix.json`；`test-native.log`/`test-wasm-gc.log`/`test-js.log`；`determinism.log`；`break.drup`/`steiner.drup`），以及 `.graph/evidence/N19/`。

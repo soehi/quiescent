@@ -3,6 +3,17 @@
 本文件由 `scripts/run_119_report.py` 调用 `scripts/bench_public.py` 生成。
 实例集合：sat-competition-industrial-119。
 
+## 0.9.2 复测后更新（2026-12-12）
+
+- 候选：quiescent 0.9.2；N19 非证明路径位并行电路预解（XOR 检测 + GF(2) RREF + 门解码 + 64 路位并行，1s 上限、失败回退）合入。
+- 运行时间：2026-12-12T10:54:42+08:00（`_build/graph-evidence/N19/full.json` 的 `environment.date`）。
+- 命令：`python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N19/full.json`
+- 结果：solved 35/119（31 SAT / 4 UNSAT）、UNKNOWN=84、PAR-2 854.79 秒、lost=0、timeout=0、error=0、deterministic=35/35。
+- 两个新增实例：`mdp-28-14-sat` SAT（463.4ms；5 次复核 525–563ms）、`mdp-28-16-sat` SAT（310.2ms）；其余 117 例状态与 33 解基线完全一致。
+- 口径说明：`deterministic` 字段为单次运行口径（repetitions=1）；重复一致性由 `scripts/check_determinism.py` 对 `formula_sat.cnf`、`php_7_6.cnf`、`mdp-28-14-sat.cnf` 各 3 次验证一致（`_build/graph-evidence/N19/determinism.log`）。
+- MiniSat22 的 27/119、928.98 秒来自 2026-12-02 更快的机器状态，仅作历史参照。
+- 数据来源：`_build/graph-evidence/N19/full.json`；以下旧章节原样保留用于对照。
+
 ## 0.9.2 复测（运行 2026-12-08，文档 2026-12-09）
 
 - 候选：quiescent 0.9.2；tag `v0.9.2`；release 提交 `37280f0`。
