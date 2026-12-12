@@ -126,11 +126,13 @@ pub fn solve_without_proof(
       inprocessing~,
     )
   }
-  // 有界确定性局部搜索预解：固定种子、固定翻转预算，与 CDCL 共用同一
-  // deadline（入口及每 4096 次翻转检查，超时立即交回 CDCL）。只在预算为正时
-  // 启动，以保持 `budget=0` 返回 Unknown 的既有语义；参数校验放在预解之前，
-  // 避免 SAT 短路绕过负硬上限等错误。模型必须通过原始子句校验，否则返回
-  // None 并落回 CDCL。预算与超时参数不做任何放宽。
+  // 非证明路径的预解：先尝试电路型位并行预解（`circuit.mbt`），再跑有界
+  // 确定性局部搜索。两者都只在预算为正时启动，以保持 `budget=0` 返回
+  // Unknown 的既有语义；参数校验放在预解之前，避免 SAT 短路绕过负硬上限等
+  // 错误。局部搜索使用固定种子、固定翻转预算，与 CDCL 共用同一 deadline
+  // （入口及每 4096 次翻转检查，超时立即交回 CDCL）；电路预解同样在每 64 个
+  // 输入一块的边界上检查 deadline。两者返回的模型都必须通过原始子句校验，
+  // 否则返回 None 并落回 CDCL。预算与超时参数不做任何放宽。
   if budget > 0 {
     if hard_max_learnts < 0 {
       raise ParseError(
@@ -139,6 +141,13 @@ pub fn solve_without_proof(
     }
     if ema_alpha.is_nan() || ema_alpha < 0.0 || ema_alpha > 1.0 {
       raise ParseError("ema_alpha 必须在 [0, 1] 内：\{ema_alpha}")
+    }
+    // 电路型预解先于局部搜索：完整 XOR 组 + 唯一门定义的实例在自由变量
+    // 上做 64 路位并行枚举（上限 1s 且与调用方 deadline 取较小者）。结构不
+    // 适用、超时或复核失败时返回 None，静默交给下面的原有路径。
+    match circuit_pre_solve(clauses, deadline~) {
+      Some(model) => return (Sat(model), empty_statistics())
+      None => ()
     }
     match local_search_pre_solve(clauses, deadline~) {
       Some(model) => return (Sat(model), empty_statistics())
