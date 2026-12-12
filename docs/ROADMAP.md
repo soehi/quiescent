@@ -28,10 +28,11 @@
   - Release CI：tag `v0.9.2` 的 Release run `48213468926` success（37s）；main 上 CI / Certificates / DIMACS fuzz 最近一次均 success；API 与 Bench gate 工作流只由 `pull_request` 触发，main 无运行记录（不是失败）。
 - 2026-12-09 发布 `0.9.2`，把 0.9.1 之后的求解性能工作交给用户：扁平 Int32 子句存储、学习库分族策略 + blocker 内联、确定性局部搜索预解。
 - 公开 API 不变：`docs/api-baseline.txt` 仍为 157 行、57 个符号；默认参数不变，`--drup` 证书语义不变。
-- 119 固定集在 `budget=100000`、`timeout=5s` 下 solved **33/119**（29 SAT / 4 UNSAT）、PAR-2 **873.99s**、`lost=0`、`timeout=0`，1.0 数值门槛已满足。
+- 119 固定集在 `budget=100000`、`timeout=5s` 下 solved **35/119**（31 SAT / 4 UNSAT）、PAR-2 **854.79s**、`lost=0`、`timeout=0`，1.0 数值门槛已满足。
+- 2026-12-12 N19 非证明路径电路预解采纳：XOR 组检测 + GF(2) RREF + 门解码 + 64 路位并行枚举（1s 墙钟上限，结构不成立或超时静默回退 CDCL）；`mdp-28-14-sat`（SAT，bench 463ms；5 次复跑 525–563ms）与 `mdp-28-16-sat`（SAT，310ms）关闭，solved 33→35，其余 117 例状态与 33 解基线完全一致。证据 `_build/graph-evidence/N19/full.json`。1.0 门槛（solved>=27、PAR-2<=928.98s、已解不回退）仍满足。
 - 三目标测试 native 160、wasm-gc release 158、js 158 通过；POSIX 进程硬限制已在 Ubuntu/macOS CI 实测（timeout + tree-kill、Linux RLIMIT_AS、`--self-test`）。
 - 1.0 仍不发布：剩余阻塞为 MoonBit 1.0 正式版、mooncakes `major > 0` 通道、OPS-05 Windows release 测试驱动崩溃（默认 stable 工具链崩溃；固定 dev 工具链本地 release native 160/160 通过，CI 亦全绿），见 [RELEASE-1.0-AUDIT.md](RELEASE-1.0-AUDIT.md) 第 7 节。
-- `mdp-28-14-sat` 仍未解，作为 N13 能力开放项追踪，不影响数值门槛。
+- `mdp-28-14-sat` 与 `mdp-28-16-sat` 已由 N19 位并行电路预解关闭，不再作为 N13 能力开放项追踪；不影响数值门槛。
 
 以下 `0.9.1` 条目为历史发布记录，保留用于对照：
 
