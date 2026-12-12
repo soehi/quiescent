@@ -1654,7 +1654,7 @@
       "id": "N20",
       "title": "刷新 1.0 文档到 35/119 并记录 mdp 关闭",
       "type": "task",
-      "status": "doing",
+      "status": "review",
       "goal": "把 N19 合并后的真实结果写入 ROADMAP、1.0 审计、BENCHMARKS §29 与公开工业基准：119 solved=35、mdp SAT 0.46–0.75s、pre-solve 机制与回退边界；不改代码。",
       "contract": "1. 数字以 _build/graph-evidence/N19/full.json 为准：solved=35、sat=31、unsat=4、unknown=84、timeout=0、lost=0；mdp-28-14-sat SAT 463–752ms，mdp-28-16-sat 310ms。\n2. ROADMAP 与 RELEASE-1.0-AUDIT 中所有 33/119、PAR-2 表述更新为 35/119，并保留历史版本记录（不得改写历史小节）。\n3. BENCHMARKS 新增第 29 节：N19 电路预解（XOR 检测、GF(2) RREF、门解码、64 路位并行、1s 上限、回退边界）、实测与证据路径。\n4. PUBLIC-BENCHMARKS-INDUSTRIAL-119.md 新增 2026-12-12 的 35/119 记录，注明两次新增实例与运行口径；不得删改旧记录。\n5. 只改文档；禁止夸大（不得写 1000×、不得写 PAR-2 大幅改善而无数值）。",
       "files": [
@@ -1669,7 +1669,7 @@
       ],
       "accept": "rg -n \"35/119|solved=35|mdp-28-14-sat\" docs/ROADMAP.md docs/RELEASE-1.0-AUDIT.md docs/BENCHMARKS.md docs/PUBLIC-BENCHMARKS-INDUSTRIAL-119.md | head -20",
       "commit": "",
-      "note": "返工 r2：修入口符号、精确 mdp 状态、证据路径、时间数字。执行·N20-b（sonnet）。",
+      "note": "复核·N20-r2（opus）审核中：验证四项修复与证据可执行。",
       "parent": "N19",
       "rework_count": 1
     }
