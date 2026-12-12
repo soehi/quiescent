@@ -62,7 +62,7 @@
       ],
       "parent": "X0",
       "note": "X1 no-change：健全 C 原型（XOR 检测+2-watch+XOR 单元传播+1UIP），随机 3-SAT 验证通过；mdp 300s 内未解，未达 5s；证据 experimental/1000x/ 与 _build/experiment-1000x/X1/。",
-      "commit": "PENDING"
+      "commit": "7046bfa"
     }
   ]
 }
