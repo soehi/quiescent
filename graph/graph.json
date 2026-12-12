@@ -1628,6 +1628,27 @@
       "accept": "moon check --deny-warn && moon test --target native",
       "commit": "c787eff",
       "note": "执行：规划代理直接修复已被复核的 no-change 实验遗留的测试写法；不扩大范围。"
+    },
+    {
+      "id": "N19",
+      "title": "位并行电路预解（mdp 5s 内关闭）",
+      "type": "task",
+      "status": "doing",
+      "goal": "在非证明求解路径加入电路型预解：XOR 组检测 + GF(2) RREF + 门解码 + 64 路位并行枚举自由变量（≤28），使 mdp 在 budget=100000、timeout=5s 内 SAT，且 119 无回退。",
+      "contract": "1. 基线 main 7b53683：119 solved=33、lost=0、timeout=0；mdp 5s/100k unknown。\n2. 预解仅非证明路径启用，按结构触发：完整 XOR 组（同支撑、2^(k-1) 条、奇偶类一致）≥1；GF(2) 自由变量数 ≤28；vars ≤1024、clauses ≤20000；门解码只接受支撑 ≤3 且能唯一确定真值表的定义。\n3. 算法：GF(2) RREF 得 pivot 仿射表达式；解析非 XOR 门定义；64 路位并行枚举自由变量，求值 pivot+门并检查全部 CNF 子句；命中构造完整模型并 satisfies 复核。\n4. 确定性：固定枚举顺序，无随机性；每块检查 deadline，超时（默认 1s 或总 deadline）放弃并回退；不改 budget/timeout 口径。\n5. 判据：mdp 5s/100k SAT 且模型 0 未满足；119 solved>=34、lost=0、timeout=0；三目标测试、check_determinism、DRUP 不回归。未达则默认关闭或回退并写 no-change。\n6. 改动范围限于 src/circuit.mbt、src/circuit_test.mbt、src/xor.mbt、src/types.mbt、src/pkg.generated.mbti；公开 API 语义不变。",
+      "files": [
+        "src/circuit.mbt",
+        "src/circuit_test.mbt",
+        "src/xor.mbt",
+        "src/types.mbt",
+        "src/pkg.generated.mbti"
+      ],
+      "readonly": [],
+      "deps": [],
+      "accept": "python -I -B scripts/bench_public.py --manifest _build/graph-evidence/PERF-09/full.json --cli _build/native/release/build/cmd/main/main.exe --budget 100000 --timeout 5 --repetitions 1 --skip-minisat --json _build/graph-evidence/N19/full.json && python -I -B -c \"import json;d=json.load(open('_build/graph-evidence/N19/full.json'));s=d['summary']['by_timeout']['5'];assert s.get('solved',0)>=34 and s.get('timeout',0)==0\"",
+      "commit": "",
+      "note": "派发执行·N19（opus）：实现 src/circuit.mbt 预解，目标 mdp 5s SAT。",
+      "parent": "PERF-09"
     }
   ]
 }
