@@ -1,0 +1,8 @@
+*.exe
+*.o
+out*.txt
+err*.txt
+r30.*
+model.txt
+t1.cnf
+t2.cnf
