@@ -1,0 +1,1 @@
+nodes=20000001 conflicts=9999991 vars=792 clauses=4386 xors=373 time=118.366s

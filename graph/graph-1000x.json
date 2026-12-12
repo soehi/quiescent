@@ -46,7 +46,7 @@
       "id": "X1",
       "title": "电路级专用求解原型（mdp ≤5s）",
       "type": "task",
-      "status": "doing",
+      "status": "done",
       "goal": "在 experimental/1000x/ 实现独立的电路/XOR 感知求解原型，使 mdp-28-14-sat 在 5s 内 SAT（先追平预算内可解），并测量与 173ms(CMS)、18.9ms(1000x) 的差距。",
       "contract": "1. 只新增 experimental/1000x/ 与 _build/experiment-1000x/X1/；src/ 只读，不改主求解器。\n2. 输入必须从真实 CNF 解析（373 XOR 组 + 390 门定义），不得硬编码实例答案；模型输出须逐子句验证 0 未满足。\n3. 确定性：固定分支顺序/种子；同一输入 5 次运行结果一致。\n4. 判据：5 次中位 wall ≤5000ms 且 SAT；记录 conflicts/nodes/propagations；与 CMS 173ms 对比给出差距归因。\n5. 未达 5s 则记录最优 wall/节点数与瓶颈，不伪造。",
       "accept": "test -x experimental/1000x/build.sh && bash experimental/1000x/build.sh && experimental/1000x/mdp_solver.exe \"C:/Users/ASUS/AppData/Local/quiescent-sat-competition/04ded94454830d4ea960327e8b91f5a3/mdp-28-14-sat.cnf\" | tee _build/experiment-1000x/X1/solve.log | grep -q \"^SAT\"",
@@ -61,8 +61,8 @@
         "X0"
       ],
       "parent": "X0",
-      "note": "X1 电路级原型；分支 experiment/1000x，不合并 main。",
-      "commit": ""
+      "note": "X1 no-change：健全 C 原型（XOR 检测+2-watch+XOR 单元传播+1UIP），随机 3-SAT 验证通过；mdp 300s 内未解，未达 5s；证据 experimental/1000x/ 与 _build/experiment-1000x/X1/。",
+      "commit": "PENDING"
     }
   ]
 }
