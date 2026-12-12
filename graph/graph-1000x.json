@@ -63,6 +63,28 @@
       "parent": "X0",
       "note": "X1 no-change：健全 C 原型（XOR 检测+2-watch+XOR 单元传播+1UIP），随机 3-SAT 验证通过；mdp 300s 内未解，未达 5s；证据 experimental/1000x/ 与 _build/experiment-1000x/X1/。",
       "commit": "7046bfa"
+    },
+    {
+      "id": "X2",
+      "title": "位并行电路枚举（mdp 0.65s）",
+      "type": "task",
+      "status": "done",
+      "goal": "用 circuit.txt 的 373 pivot+390 门定义，64 路位并行枚举 2^28 输入，单线程 <5s 解出 mdp 并逐子句验证。",
+      "contract": "1. 输入为从 CNF 解码的 circuit.txt，不得硬编码答案。\n2. 单线程枚举，输出模型须逐子句验证 0 未满足。\n3. 记录命中输入、时延、确定性。",
+      "accept": "experimental/1000x/bitsolve.exe <circuit> 1 | verify_model.py",
+      "files": [
+        "experimental/1000x/bitsolve.c",
+        "experimental/1000x/build.sh"
+      ],
+      "readonly": [
+        "src/"
+      ],
+      "deps": [
+        "X1"
+      ],
+      "parent": "X1",
+      "note": "单线程 0.649s 命中 17149467，4386 子句 0 未满足；8 线程 1.27s（不同命中）。证据 _build/experiment-1000x/X2/。",
+      "commit": "PENDING"
     }
   ]
 }
