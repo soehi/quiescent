@@ -84,7 +84,7 @@
       ],
       "parent": "X1",
       "note": "单线程 0.649s 命中 17149467，4386 子句 0 未满足；8 线程 1.27s（不同命中）。证据 _build/experiment-1000x/X2/。",
-      "commit": "PENDING"
+      "commit": "6ce4916"
     }
   ]
 }
